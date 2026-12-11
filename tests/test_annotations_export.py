@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2106
+# Last modified: 2026-12-10--2122
 #
 # test_annotations_export.py — CalibReader's highlights and notes into calibre (1.8.0).
 #
@@ -317,6 +317,22 @@ class PageTests(unittest.TestCase):
             self.check(b, app_highlight(html, 'big wi', uuid='h2', spine_name='ch1.xhtml'), 'big wi')
             a3 = self.check(b, app_highlight(html, 'Hello big', uuid='h3', spine_name='ch1.xhtml'), 'Hello big')
             self.assertTrue(a3['end_cfi'].startswith('/2/4/2/2/2/1:'), a3['end_cfi'])
+
+    def test_a_start_right_after_an_inline_element(self):
+        # calibre decodes an offset that lands on a text-node boundary to the END of the
+        # earlier node (read_book/cfi.pyj node_for_text_offset: offset <= length), i.e.
+        # BEFORE the <em>: "and Lullaby" must not come back as " Fight Club, Choke, and
+        # Lullaby" (found by the corpus sweep on an About-the-author page).
+        html = xhtml('<p>The author of six novels, including <em> Fight Club, Choke, </em>and '
+                     '<em>Lullaby. </em>His latest novel is <em>Diary</em>.</p>')
+        with self.book([('ch1.xhtml', html)]) as b:
+            self.check(b, app_highlight(html, 'and Lullaby. His latest novel is', spine_name='ch1.xhtml'),
+                       'and Lullaby. His latest novel is')
+            self.check(b, app_highlight(html, 'His latest', uuid='h2', spine_name='ch1.xhtml'), 'His latest')
+            self.check(b, app_highlight(html, 'Lullaby', uuid='h3', spine_name='ch1.xhtml'), 'Lullaby')
+        html = xhtml('<p>line one<br/>line two</p>')
+        with self.book([('ch1.xhtml', html)]) as b:
+            self.check(b, app_highlight(html, 'line two', spine_name='ch1.xhtml'), 'line two')
 
     def test_unique_ids_become_assertions_duplicates_do_not(self):
         html = xhtml('<p id="a(1)">One two three.</p><p id="dup">Four five.</p><p id="dup">Six seven.</p>')
