@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--1118
+# Last modified: 2026-12-10--2106 (1.8.0: highlights and notes into calibre's viewer, annotations_export.py); 2026-11-05--1118
 #
 # sync_core.py — one sync run, without the GUI.
 #
@@ -16,6 +16,10 @@
 # app can tell a later calibre edit from the plugin's own write.
 # CalibReader_positions.json is never written here; kobo_import.py (1.4.0, tester
 # preview) adds Kobo places to it, before this reads it.
+# 1.8.0: CalibReader_annotations.json -> the app's highlights and notes, merged into
+# calibre's own annotations (what its E-book viewer and Browse annotations show) by
+# annotations_export.py, through calibre's merge_annotations_for_book. One way only;
+# the app's file is never written. On unless the user turns it off in Settings.
 #
 # Like sidecar_merge.py this imports nothing from calibre. `db` is anything
 # with calibre's Cache API (gui.current_db.new_api): field_metadata,
@@ -103,9 +107,12 @@ def normalise_settings(raw):
         'last_read_column': '',
         'progress_threshold': DEFAULT_THRESHOLD,
         'auto_sync': True,              # 1.2.5: on unless the user turned it off
+        'annotations': True,            # 1.8.0: highlights and notes into calibre's viewer
     }
     if isinstance(raw.get('auto_sync'), bool):
         out['auto_sync'] = raw['auto_sync']
+    if isinstance(raw.get('annotations'), bool):
+        out['annotations'] = raw['annotations']
     for key in ('read_column', 'percent_column', 'last_read_column'):
         value = raw.get(key)
         if isinstance(value, str) and _LOOKUP_RE.match(value):
@@ -122,7 +129,7 @@ def normalise_settings(raw):
 
 
 def settings_to_store(percent_column, last_read_column, progress_threshold, auto_sync=True,
-                      read_column=READ_COLUMN):
+                      read_column=READ_COLUMN, annotations=True):
     '''The settings dict to store. read_column=None (1.3.1) leaves "read_column" out:
     the user has not chosen a read column, and none is saved on their behalf.'''
     out = normalise_settings({
@@ -132,6 +139,7 @@ def settings_to_store(percent_column, last_read_column, progress_threshold, auto
         'last_read_column': last_read_column or '',
         'progress_threshold': progress_threshold,
         'auto_sync': bool(auto_sync),
+        'annotations': bool(annotations),
     })
     del out['read_column_set']                  # derived, never stored
     if read_column is None:
@@ -415,10 +423,17 @@ class SyncResult(object):
         self.changes = []              # 1.3.1: every value written, old -> new (append_change_log)
         self.confirm = None            # 1.3.1: {column, heading, fill, change} of a first sync
                                        # into a chosen column waiting for the user's OK
+        self.found_annotations_file = False  # 1.8.0: CalibReader_annotations.json
+        self.annotations = None        # 1.8.0: annotations_export.ExportResult of this run
 
     @property
     def found_any_file(self):
-        return self.found_sync_file or self.found_positions_file
+        return self.found_sync_file or self.found_positions_file or self.found_annotations_file
+
+    @property
+    def annotations_changed(self):
+        a = self.annotations
+        return (a.added + a.removed) if a is not None else 0
 
     def status_line(self):
         '''(1.2.5) One short line for calibre's status bar after an AUTOMATIC run,
@@ -438,6 +453,8 @@ class SyncResult(object):
             parts.append('{} reading place(s) sent to the Kobo'.format(self.kobo_pushed))
         if self.kobo_ku_imported:
             parts.append('{} Kobo (USB) reading place(s) for the app'.format(self.kobo_ku_imported))
+        if self.annotations_changed:
+            parts.append('{} highlight(s) and note(s) in calibre\'s viewer'.format(self.annotations_changed))
         line = ('updated ' + ', '.join(parts) + '.') if parts else ''
         if self.notes:
             line = (line + ' ' if line else '') + 'Something needs attention: click Sync Read Status for details.'
@@ -463,6 +480,8 @@ class SyncResult(object):
             lines.append('Kobo: {} reading place(s) from Calibre-Web passed to the app.'.format(self.kobo_imported))
         lines.extend(self.kobo_push_lines)
         lines.extend(self.kobo_ku_lines)
+        if self.annotations is not None:
+            lines.extend(self.annotations.lines())
         lines.extend(self.notes)
         return '\n\n'.join(lines) if lines else 'Nothing to sync.'
 
@@ -948,6 +967,8 @@ def sync_library(db, library_path, prefs, log_dir=None, approve=None, now=None, 
         db, library_path, settings,
         flag_blobs_from_prefs(state.get('applied'), state.get('applied_cols')),
         state.get('applied_pos'), approved=approved, blocked=blocked)
+    if settings['annotations']:
+        sync_annotations(db, library_path, res)
     if res.found_any_file:
         # Stored even when nothing was written: a RECORD verdict must persist so a
         # retired entry is never reconsidered.
@@ -964,6 +985,23 @@ def sync_library(db, library_path, prefs, log_dir=None, approve=None, now=None, 
     if log_dir and res.found_any_file:
         prune_change_logs(log_dir, set(prefs.get('libraries') or ()) | {key})
     return res
+
+
+def sync_annotations(db, library_path, res):
+    """(1.8.0) The app's highlights and notes into calibre's viewer (annotations_export).
+    A failure is a note in the summary; it never stops the rest of the sync."""
+    try:
+        try:
+            from calibre_plugins.calibreader_sync.annotations_export import export_annotations
+        except ImportError:  # pragma: no cover - standalone / test import
+            from annotations_export import export_annotations
+        ares = export_annotations(db, library_path)
+    except Exception as exc:
+        res.notes.append('Highlights and notes were not synced ({}); read status and progress still synced.'.format(exc))
+        return
+    res.annotations = ares
+    res.found_annotations_file = ares.found_file
+    res.notes.extend(ares.notes)
 
 
 _LOG_NAME_RE = re.compile(r'^([A-Za-z0-9_-]+-[0-9a-f]{10})\.log$')
@@ -2133,10 +2171,35 @@ if __name__ == '__main__':  # pragma: no cover
             self.assertIsNone(s['version'])
             self.assertEqual(settings_to_store('#read_percent', None, 2),
                              {'version': 1, 'read_column': '#read_status', 'percent_column': '#read_percent',
-                              'last_read_column': '', 'progress_threshold': 2, 'auto_sync': True})
+                              'last_read_column': '', 'progress_threshold': 2, 'auto_sync': True,
+                              'annotations': True})
             self.assertIs(normalise_settings(None)['auto_sync'], True)
             self.assertIs(normalise_settings({'auto_sync': False})['auto_sync'], False)
             self.assertIs(normalise_settings({'auto_sync': 'no'})['auto_sync'], True)
+            # 1.8.0: highlights and notes, on unless turned off
+            self.assertIs(normalise_settings(None)['annotations'], True)
+            self.assertIs(normalise_settings({'annotations': False})['annotations'], False)
+            self.assertIs(normalise_settings({'annotations': 'off'})['annotations'], True)
+            self.assertIs(settings_to_store('', '', 1, annotations=False)['annotations'], False)
+
+        def test_annotations_off_is_never_read(self):
+            # 1.8.0: with the setting off, sync_library never opens the app's highlights file
+            tmp = tempfile.mkdtemp()
+            try:
+                with open(os.path.join(tmp, 'CalibReader_annotations.json'), 'w') as f:
+                    f.write('{not json')                    # would be a note if it were read
+                db = FakeDB(COLS, {})
+                db.set_pref(SETTINGS_KEY, settings_to_store('', '', 1, annotations=False))
+                res = sync_library(db, tmp, {})
+                self.assertIsNone(res.annotations)
+                self.assertFalse(res.found_annotations_file)
+                self.assertEqual(res.notes, [])
+                db.set_pref(SETTINGS_KEY, settings_to_store('', '', 1, annotations=True))
+                res = sync_library(db, tmp, {})
+                self.assertTrue(res.found_annotations_file)
+                self.assertTrue(any('could not be read' in n for n in res.notes), res.notes)
+            finally:
+                shutil.rmtree(tmp)
 
         def test_status_line(self):
             r = SyncResult()
@@ -2145,6 +2208,17 @@ if __name__ == '__main__':  # pragma: no cover
             self.assertEqual(r.status_line(), 'updated 2 read status, 1 reading progress.')
             r.notes.append('x')
             self.assertIn('needs attention', r.status_line())
+
+        def test_status_line_counts_highlights(self):
+            class A(object):
+                added, removed, more = 2, 1, False
+
+                def lines(self):
+                    return ['Highlights and notes line.']
+            r = SyncResult()
+            r.annotations = A()
+            self.assertEqual(r.status_line(), 'updated 3 highlight(s) and note(s) in calibre\'s viewer.')
+            self.assertIn('Highlights and notes line.', r.summary())
 
         def test_eligible_and_suggested(self):
             self.assertEqual([c for c, _ in eligible_columns(COLS, 'percent')],

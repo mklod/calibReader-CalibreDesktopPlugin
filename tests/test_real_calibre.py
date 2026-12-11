@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--1258
+# Last modified: 2026-12-10--2106 (1.8.0: the Highlights and notes box); 2026-11-05--1258
 #
 # test_real_calibre.py — CalibReader Sync against REAL calibre (LibraryDatabase, set_field,
 # metadata.db, JSONConfig, the Settings widget), not the in-memory FakeDB of sync_core.py.
@@ -1112,6 +1112,20 @@ class RealSettingsDialogTests(RealCalibreBase):
         self.assertEqual(w.combos['read'].currentData(), '#read')
         w.save_settings()
         self.assertEqual(self.stored()['read_column'], '#read')
+
+    def test_highlights_and_notes_box(self):
+        # 1.8.0: on by default; unticked and saved, it stays off; ticked again, on
+        w = self.widget()
+        self.assertTrue(w.annotations.isChecked())
+        self.assertIn("highlights and notes into calibre's viewer", w.annotations.text())
+        w.annotations.setChecked(False)
+        w.save_settings()
+        self.assertIs(self.stored()['annotations'], False)
+        w = self.widget()
+        self.assertFalse(w.annotations.isChecked())
+        w.annotations.setChecked(True)
+        w.save_settings()
+        self.assertIs(self.stored()['annotations'], True)
 
 
 # --------------------------------------------------------------------------- 1.7.0: Kobo Utilities

@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2244 (1.1.0 WATCH: job trigger wording); 2026-11-05--1243
+# Last modified: 2026-12-11 (1.8.0 merge: highlights checkbox + job trigger wording); 2026-11-05--1243
 #
 # config.py — the plugin's settings dialog (Preferences > Plugins > CalibReader
 # Sync > Customize, or the "Settings…" item in the toolbar button's menu).
@@ -156,6 +156,16 @@ class ConfigWidget(QWidget):
         grid.addWidget(self.threshold, 2, 1)
         grid.setColumnStretch(1, 1)
         v.addLayout(grid)
+
+        v.addWidget(self._line())
+        v.addWidget(self._heading('Highlights and notes'))
+        self.annotations = QCheckBox("Bring the app's highlights and notes into calibre's viewer", self)
+        self.annotations.setChecked(settings['annotations'])
+        v.addWidget(self.annotations)
+        v.addWidget(self._text(
+            "They show in calibre's E-book viewer and in Browse annotations, at the same words. "
+            'From the app to calibre only: a highlight you delete in the app goes from calibre at '
+            'the next sync; a note you change in calibre afterwards stays as you left it. EPUB books.'))
 
         v.addWidget(self._line())
         v.addWidget(self._heading('Automatic sync'))
@@ -603,7 +613,8 @@ class ConfigWidget(QWidget):
                                  self.combos['last_read'].currentData(),
                                  self.threshold.value(),
                                  self.auto_sync.isChecked(),
-                                 read_column=self.chosen_read_column())
+                                 read_column=self.chosen_read_column(),
+                                 annotations=self.annotations.isChecked())
 
     # -- Kobo (1.4.0, tester preview) -------------------------------------------
 
