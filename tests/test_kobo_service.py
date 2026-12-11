@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--1033
+# Last modified: 2026-12-10--2244 (1.1.0 WATCH tests); 2026-11-05--1033
 #
 # Step 3 (plugin 1.6.0, tester preview): the Kobo sync without calibre running.
 # kobo_service.run_once is what the launchd job runs (calibre-debug -e <copy>/kobo_service.py
@@ -574,6 +574,7 @@ class InstallerTests(InstallerBase):
         p = kobo_service.plist_for(self.lib, self.config, self.app_db, args=['x'])
         sidecar = os.path.join(self.lib, 'CalibReader_positions.json')
         self.assertEqual(kobo_import.POSITIONS_FILE, 'CalibReader_positions.json')
+        self.assertEqual(kobo_service.POSITIONS_FILE, kobo_import.POSITIONS_FILE)
         self.assertIn(sidecar, p['WatchPaths'])
         self.assertIn(self.app_db + '-journal', p['WatchPaths'])         # the Kobo-sync trigger is kept
         self.assertEqual((p['StartInterval'], p['RunAtLoad']), (300, True))   # the timer is kept

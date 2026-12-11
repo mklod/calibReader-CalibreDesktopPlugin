@@ -370,8 +370,11 @@ preview)** in **Settings → Kobo via Calibre-Web** and click OK. A small
 background job then does exactly the Kobo work above (the Kobo's place into
 `CalibReader_positions.json`, and CalibReader's place to the Kobo if that box
 is ticked too) with calibre closed: every 5 minutes, and within about a minute
-of Calibre-Web recording a Kobo sync (its `app.db` changing). Calibre-Web must
-keep running; calibre need not.
+of Calibre-Web recording a Kobo sync (its `app.db` changing) or of CalibReader's
+place reaching the library (its `CalibReader_positions.json` changing; since
+CalibReader 1.1.0, so the place is sent before the Kobo's next sync). A library
+on a network share sees no change made by another computer: there the 5-minute
+timer is what runs it. Calibre-Web must keep running; calibre need not.
 
 - **What OK does.** Copies the plugin's four Kobo modules to
   `~/Library/Application Support/CalibReaderSync/service/`, writes
