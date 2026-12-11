@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--0659
+# Last modified: 2026-12-10--2053 (1.1.0 KOBOPAGE: same-page push and echo tests); 2026-11-05--0659
 #
 # Step 2, CalibReader -> Kobo (kobo_push): the app's place in
 # CalibReader_positions.json is PUT to Calibre-Web's Kobo API, forward-only,

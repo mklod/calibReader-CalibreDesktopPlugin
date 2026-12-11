@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--0426
+# Last modified: 2026-12-10--2053 (1.1.0 KOBOPAGE: same-page tests); 2026-11-05--0426
 #
 # Kobo position -> CalibReader position (kobo_position.map_bookmark), on a real
 # public-domain book from the SAFE library: Kafka, The Metamorphosis (Project

@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--0851
+# Last modified: 2026-12-10--2053 (1.1.0 KOBOPAGE: a %-only Kobo place is compared with the reader's place, not progress); 2026-11-05--0851
 #
 # kobo_push.py — CalibReader's reading place to the Kobo, through Calibre-Web
 # (step 2 of the Kobo sync, plugin 1.5.0, tester preview).
@@ -28,7 +28,9 @@
 #   * Precision: with the book's KEPUB (listed by calibre, or beside the EPUB
 #     when Calibre-Web added it while calibre ran: S2), the KoboSpan the app's
 #     sentence is in (kobo_position.kobo_location); otherwise the two percentages,
-#     with an empty Location (1.6.0, R2-N1: no chapter path left in Calibre-Web).
+#     with an empty Location (1.6.0, R2-N1: no chapter path left in Calibre-Web),
+#     naming the word one Kobo page before the app's (1.1.0 KOBOPAGE: the Kobo
+#     opened the page after the app's).
 #   * Echo guard: what was sent is remembered per book (`memory`: the plugin's
 #     prefs or the CLI's state file, never the shared sidecar); step 1's import
 #     skips our own push coming back, also in the Kobo's own terms (S1).
@@ -281,16 +283,36 @@ def read_kobo_row(app_db, user_id, book_id):
     return best
 
 
-def compare(entry, kobo_place, row):
+def reader_percent(entry, book):
+    '''The app's place (chapter + textAnchor) as a whole-book text %, the measure the
+    Kobo gets (kobo_location), or None. 1.1.0 KOBOPAGE: the sidecar's `progress` is
+    NOT that measure (the app's own page count; from 1.1.0 it ends with the story,
+    notes and index left out), so it never decides against the Kobo's whole-book %.'''
+    try:
+        chapter, anchor = int(entry['chapter']), int(entry['textAnchor'])
+        lengths = book.lengths()
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+    if not (0 <= chapter < len(lengths)):
+        return None
+    total = float(sum(lengths)) or 1.0
+    return 100.0 * (sum(lengths[:chapter]) + max(0, min(anchor, lengths[chapter]))) / total
+
+
+def compare(entry, kobo_place, row, book=None):
     '''The app's place against the Kobo's, in CalibReader's terms: 'ahead', 'same',
-    'behind' or 'unknown'. (ahead_in_kobo_terms then checks what is SENT.)'''
+    'behind' or 'unknown'. (ahead_in_kobo_terms then checks what is SENT.)
+    `book`: the EPUB, for the app's whole-book % when the Kobo's place is % only.'''
     if kobo_place is None:
         return 'ahead'                      # no Kobo place yet
     mine = (entry['chapter'], entry['textAnchor'])
     precision = kobo_place['precision']
-    if precision == BOOK_PERCENT:           # the Kobo's place is % only: the app's progress
+    if precision == BOOK_PERCENT:           # the Kobo's place is % only: the app's place as a book %
         try:
-            app_pct, kobo_pct = 100.0 * float(entry.get('progress')), float(row.get('progress_percent'))
+            app_pct = reader_percent(entry, book) if book is not None else None
+            if app_pct is None:
+                app_pct = 100.0 * float(entry.get('progress'))
+            kobo_pct = float(row.get('progress_percent'))
         except (TypeError, ValueError):
             return 'unknown'
         return 'ahead' if app_pct > kobo_pct else ('same' if app_pct == kobo_pct else 'behind')
@@ -645,7 +667,7 @@ def push_positions(library_path, app_db, lookup, base_url=DEFAULT_CALIBRE_WEB, m
             elif not (0 <= entry['chapter'] < len(epub.chapters)):
                 why = 'the app\'s chapter is not in this book'
             else:
-                order = compare(entry, kobo_place, row)
+                order = compare(entry, kobo_place, row, epub)
                 if order != 'ahead':
                     why = {'same': 'the same place as the Kobo', 'behind': 'behind the Kobo (forward only)',
                            'unknown': 'not clearly ahead of the Kobo'}[order]
@@ -734,6 +756,7 @@ def push_positions(library_path, app_db, lookup, base_url=DEFAULT_CALIBRE_WEB, m
             'progressPercent': loc['progressPercent'],
             'contentSourceProgressPercent': loc['contentSourceProgressPercent'],
             'precision': loc['precision'], 'chapter': loc['chapter'], 'textAnchor': loc['anchor'],
+            'readerPercent': loc.get('readerPercent'),
             'app_chapter': entry['chapter'], 'app_textAnchor': entry['textAnchor'],
             'app_updated_at': entry['updated_at'], 'pushed_at': now_iso(), 'confirmed': False,
         }
