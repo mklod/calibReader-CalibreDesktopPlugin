@@ -159,11 +159,11 @@ class ConfigWidget(QWidget):
 
         v.addWidget(self._line())
         v.addWidget(self._heading('Highlights and notes'))
-        self.annotations = QCheckBox('Bring the app's highlights and notes into calibre's viewer', self)
+        self.annotations = QCheckBox("Bring the app's highlights and notes into calibre's viewer", self)
         self.annotations.setChecked(settings['annotations'])
         v.addWidget(self.annotations)
         v.addWidget(self._text(
-            'They show in calibre's E-book viewer and in Browse annotations, at the same words. '
+            "They show in calibre's E-book viewer and in Browse annotations, at the same words. "
             'From the app to calibre only: a highlight you delete in the app goes from calibre at '
             'the next sync; a note you change in calibre afterwards stays as you left it. EPUB books.'))
 
