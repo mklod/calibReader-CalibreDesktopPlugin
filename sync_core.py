@@ -750,6 +750,12 @@ def run_sync(db, library_path, settings, flag_blobs, pos_blob, approved=(), bloc
             want_pct = (percent_for_column(pos.progress, pct_meta['datatype'], number_format)
                         if pct_col else None)
             want_last = last_read_value(pos.stamp) if last_col else None
+            if pos.reset:
+                # 1.8.0: Mark as unread in the app (0 %): clears a % read that holds a number; a book
+                # with nothing there is left empty, and "last read" is never stamped by a reset.
+                want_last = None
+                if want_pct is None or db.field_for(pct_col, book_id) in (None, 0, 0.0):
+                    continue
             if want_pct is None and want_last is None:
                 continue
             # Compare only the parts this entry can write; a None part is never written.
@@ -1107,6 +1113,38 @@ if __name__ == '__main__':  # pragma: no cover
                              datetime.datetime(2026, 10, 5, 12, 0, 0, tzinfo=UTC))
             self.assertIsNone(self.v('#read_percent', 2))       # a peek, under 1%
             self.assertEqual((res.progress_updated, res.below_threshold), (1, 1))
+
+        def test_the_apps_shown_percent_wins_over_the_whole_book_share(self):
+            # 1.8.0: a finished book (story end = 100 in the app) whose whole-book share is 81 %
+            self.positions(**{'uuid-a': {'progress': 0.81, 'percent': 100, 'updated_at': stamp(5)}})
+            self.sync()
+            self.assertEqual(self.v('#read_percent', 1), 100)
+
+        def test_mark_as_read_writes_100_over_an_old_10(self):
+            self.positions(**{'uuid-a': {'progress': 0.10, 'updated_at': stamp(2)}})
+            self.sync()
+            self.assertEqual(self.v('#read_percent', 1), 10)
+            self.positions(**{'uuid-a': {'progress': 0.10, 'percent': 100, 'updated_at': stamp(6)}})
+            self.sync()
+            self.assertEqual(self.v('#read_percent', 1), 100)
+
+        def test_mark_as_unread_clears_the_percent_to_0(self):
+            self.positions(**{'uuid-a': {'progress': 0.9, 'percent': 100, 'updated_at': stamp(2)}})
+            self.sync()
+            self.assertEqual(self.v('#read_percent', 1), 100)
+            last = self.v('#last_read', 1)
+            self.positions(**{'uuid-a': {'progress': 0, 'percent': 0, 'updated_at': stamp(6)}})
+            res = self.sync()
+            self.assertEqual(self.v('#read_percent', 1), 0)
+            self.assertEqual(self.v('#last_read', 1), last)      # a reset never stamps "last read"
+            self.assertEqual(res.progress_updated, 1)
+
+        def test_a_reset_never_writes_a_percent_into_an_empty_column(self):
+            self.positions(**{'uuid-a': {'progress': 0, 'percent': 0, 'updated_at': stamp(6)}})
+            res = self.sync()
+            self.assertIsNone(self.v('#read_percent', 1))
+            self.assertIsNone(self.v('#last_read', 1))
+            self.assertEqual(res.progress_updated, 0)
 
         def test_a_blocked_column_is_not_written(self):
             # 1.7.0 (review step 4, S3): CalibReader's own column that is also a Kobo Utilities column

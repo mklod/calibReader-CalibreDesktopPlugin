@@ -17,7 +17,7 @@ them and updates `metadata.db`.
 | | |
 |---|---|
 | **Name** | CalibReader Sync |
-| **Version** | 1.7.0 (tester preview) |
+| **Version** | 1.8.0 |
 | **Author** | CalibReader |
 | **Platforms** | Windows, macOS, Linux |
 | **Minimum Calibre** | 9.0.0 |
@@ -700,6 +700,17 @@ column (1.3.0).
 ---
 
 ## Changelog
+
+### 1.8.0 — 2026-12-10
+
+- **calibre gets the number the app shows.** CalibReader 1.1.0 adds a `percent` (0-100) to each
+  entry of `CalibReader_positions.json`: the same number the app prints (the story's last page is
+  100, the notes and index after it do not count; Mark as read is 100; Mark as unread is 0). The
+  `% read` column takes it in place of `progress` (the share of the whole book, which stays
+  as it was for Kobo and the place restore). An entry with no `percent` (older app, Android) is read
+  as before.
+- A `percent` of 0 (Mark as unread) clears a `% read` that holds a number; it never writes a 0 into an
+  empty column and never stamps "last read".
 
 ### 1.7.0 — 2026-11-05 (tester preview, not published)
 

@@ -77,6 +77,8 @@ KEY_APPLIED_AT = 'applied_at'
 # to the desktop.
 KEY_POSITIONS = 'positions'
 KEY_PROGRESS = 'progress'
+# 1.8.0: the number the app SHOWS for the book (0-100). Additive: older apps and Android never write it.
+KEY_PERCENT = 'percent'
 
 UTC = datetime.timezone.utc
 
@@ -225,12 +227,26 @@ class Target(object):
 class Position(object):
     '''One `positions[uuid]` entry, reduced to what the desktop uses.'''
 
-    __slots__ = ('progress', 'stamp', 'dated')
+    __slots__ = ('progress', 'stamp', 'dated', 'reset')
 
-    def __init__(self, progress, stamp=None, dated=False):
+    def __init__(self, progress, stamp=None, dated=False, reset=False):
         self.progress = progress
         self.stamp = stamp
         self.dated = bool(dated)
+        # 1.8.0: the app said 0 % on purpose (Mark as unread): clears a % read, never writes one
+        self.reset = bool(reset)
+
+
+def shown_fraction(raw):
+    '''1.8.0: the app's shown percent (`percent`, 0-100) of one entry as a 0-1 fraction, or None
+    when the entry has none (an older app, Android) or it is not a usable number.'''
+    shown = raw.get(KEY_PERCENT)
+    if isinstance(shown, bool) or not isinstance(shown, (int, float)):
+        return None
+    shown = float(shown)
+    if math.isnan(shown) or shown < 0 or shown > 100:
+        return None
+    return shown / 100.0
 
 
 def parse_positions(data, threshold_percent=1):
@@ -239,7 +255,10 @@ def parse_positions(data, threshold_percent=1):
     Entries under `threshold_percent` % read are left out (`below` counts
     them): opening a book to look at it must not make it "in progress". An
     entry without a usable 0-1 `progress` is dropped, as `parse_sidecar` drops
-    a flag without a bool. Stamps follow the read-flag rule: the entry's own
+    a flag without a bool. 1.8.0: an entry's `percent` (what the app shows:
+    the story's end is 100, Mark as read 100, Mark as unread 0) replaces
+    `progress` (the share of the WHOLE book) when it has one; an explicit 0 is
+    kept as a `reset` (it clears a % read, it never writes one). Stamps follow the read-flag rule: the entry's own
     `updated_at`, else the file-level one (then `dated` is False), else None.
     '''
     if not isinstance(data, dict):
@@ -260,14 +279,18 @@ def parse_positions(data, threshold_percent=1):
         progress = float(progress)
         if math.isnan(progress) or progress < 0 or progress > 1:
             continue
-        if progress < threshold or progress == 0:
+        shown = shown_fraction(raw)
+        if shown is not None:
+            progress = shown
+        reset = shown == 0
+        if not reset and (progress < threshold or progress == 0):
             below += 1
             continue
         own = parse_iso(raw.get(KEY_UPDATED_AT))
         if own is None:
-            out[uuid.lower()] = Position(progress, file_stamp, dated=False)
+            out[uuid.lower()] = Position(progress, file_stamp, dated=False, reset=reset)
         else:
-            out[uuid.lower()] = Position(progress, own, dated=True)
+            out[uuid.lower()] = Position(progress, own, dated=True, reset=reset)
     return out, below
 
 
@@ -872,6 +895,31 @@ if __name__ == '__main__':  # pragma: no cover
             self.assertIn('peek', got)
             got, below = parse_positions(self.DOC, 50)
             self.assertEqual(sorted(got), ['old'])
+
+        def test_percent_is_what_the_app_shows(self):
+            # 1.8.0: `progress` is the share of the whole book (81 %), `percent` what the app shows (100)
+            doc = {'positions': {
+                'a': {'progress': 0.81, 'percent': 100, 'updated_at': '2026-11-02T18:31:12.482Z'},
+                'b': {'progress': 0.10, 'percent': 100, 'updated_at': '2026-11-02T18:31:12.482Z'},
+                'c': {'progress': 0.3, 'percent': 'x', 'updated_at': '2026-11-02T18:31:12.482Z'},
+                'd': {'progress': 0.3, 'percent': 101, 'updated_at': '2026-11-02T18:31:12.482Z'},
+                'e': {'progress': 0.3, 'percent': True, 'updated_at': '2026-11-02T18:31:12.482Z'},
+            }}
+            got, below = parse_positions(doc, 1)
+            self.assertEqual(got['a'].progress, 1.0)
+            self.assertEqual(got['b'].progress, 1.0)
+            self.assertEqual([got[k].progress for k in 'cde'], [0.3, 0.3, 0.3])   # unusable percent: progress
+            self.assertFalse(any(p.reset for p in got.values()))
+
+        def test_percent_zero_is_a_reset_and_a_plain_zero_is_not(self):
+            doc = {'positions': {
+                'unread': {'progress': 0, 'percent': 0, 'updated_at': '2026-11-02T18:31:12.482Z'},
+                'peek': {'progress': 0, 'updated_at': '2026-11-02T18:31:12.482Z'},
+            }}
+            got, below = parse_positions(doc, 1)
+            self.assertEqual(sorted(got), ['unread'])
+            self.assertTrue(got['unread'].reset)
+            self.assertEqual((got['unread'].progress, below), (0.0, 1))
 
         def test_no_positions_section(self):
             self.assertEqual(parse_positions({'books': {}}), ({}, 0))
