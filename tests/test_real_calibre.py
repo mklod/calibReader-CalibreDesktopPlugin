@@ -1738,3 +1738,50 @@ class RealKuReviewRound1Tests(RealCalibreBase):
         finally:
             ui.info_dialog, ui.error_dialog = saved
         self.assertTrue(shown and 'Kobo Utilities' in shown[0] and 'No CalibReader files' not in shown[0], shown)
+
+
+@unittest.skipUnless(HAVE_CALIBRE, 'needs calibre (run tests/run_calibre.sh)')
+class RealCalibrePercentTests(RealCalibreBase):
+    '''1.8.0 (CALIBREPCT110): the app's `percent` reaches a REAL calibre % read column through
+    ui._run: a finished book whose whole-book share is 81 % reads 100, Mark as read over an old
+    10 % reads 100, Mark as unread reads 0 (and never stamps a column that was empty).'''
+
+    def setUp(self):
+        RealCalibreBase.setUp(self)
+        self.lib.add_column('read_percent', 'Read %', 'int')
+        self.lib.set_settings({'version': 1, 'percent_column': '#read_percent', 'last_read_column': '',
+                               'progress_threshold': 1, 'auto_sync': True})
+        (self.b1, self.u1), (self.b2, self.u2) = self.lib.books(2)
+
+    def positions(self, **entries):
+        with open(os.path.join(self.lib.path, 'CalibReader_positions.json'), 'w', encoding='utf-8') as f:
+            json.dump({'schema': 1, 'updated_at': iso(1), 'positions': {
+                (self.u1 if k == 'a' else self.u2): v for k, v in entries.items()}}, f)
+
+    def test_finished_book_with_a_long_index_reads_100_not_81(self):
+        self.positions(a={'chapter': 40, 'progress': 0.81, 'percent': 100, 'updated_at': iso(5)})
+        res = self.run_ui()
+        self.assertEqual(self.v('#read_percent', self.b1), 100)
+        self.assertEqual(res.progress_updated, 1)
+
+    def test_an_app_without_percent_still_writes_progress(self):
+        self.positions(a={'chapter': 3, 'progress': 0.47395, 'updated_at': iso(5)})
+        self.run_ui()
+        self.assertEqual(self.v('#read_percent', self.b1), 47)
+
+    def test_mark_as_read_then_unread(self):
+        self.positions(a={'chapter': 3, 'progress': 0.10, 'updated_at': iso(2)})
+        self.run_ui()
+        self.assertEqual(self.v('#read_percent', self.b1), 10)
+        self.positions(a={'chapter': 3, 'progress': 0.10, 'percent': 100, 'updated_at': iso(6)})
+        self.run_ui()
+        self.assertEqual(self.v('#read_percent', self.b1), 100)
+        self.positions(a={'chapter': 0, 'progress': 0, 'percent': 0, 'updated_at': iso(8)})
+        self.run_ui()
+        self.assertEqual(self.v('#read_percent', self.b1), 0)
+
+    def test_unread_never_fills_an_empty_column(self):
+        self.positions(b={'chapter': 0, 'progress': 0, 'percent': 0, 'updated_at': iso(8)})
+        res = self.run_ui()
+        self.assertIsNone(self.v('#read_percent', self.b2))
+        self.assertEqual(res.progress_updated, 0)
