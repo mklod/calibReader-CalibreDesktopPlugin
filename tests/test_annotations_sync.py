@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2120
+# Last modified: 2026-12-10--2106
 #
 # test_annotations_sync.py — the plugin's ONE sync run (sync_core.sync_library, what the
 # button and the automatic sync call) brings the app's highlights and notes into a REAL

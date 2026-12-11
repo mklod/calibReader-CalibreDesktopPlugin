@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2110 (1.8.0: Highlights and notes checkbox); 2026-11-05--1243
+# Last modified: 2026-12-10--2106 (1.8.0: Highlights and notes checkbox); 2026-11-05--1243
 #
 # config.py — the plugin's settings dialog (Preferences > Plugins > CalibReader
 # Sync > Customize, or the "Settings…" item in the toolbar button's menu).

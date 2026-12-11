@@ -9,15 +9,18 @@ desktop Calibre library. Get the app: [calibreader.com](https://calibreader.com)
   1.3.0; `#read_status` unless you pick another). It goes both ways.
 - **Reading progress**: **% read** and the **last-read date**, into columns
   you choose.
+- **Highlights and notes** (new in 1.8.0): into calibre's own annotations, so
+  they show in calibre's E-book viewer at the same words and in Browse
+  annotations. One way, app → calibre.
 
-The app keeps two small files in your library folder,
-`CalibReader_sync.json` and `CalibReader_positions.json`. This plugin reads
-them and updates `metadata.db`.
+The app keeps small files in your library folder: `CalibReader_sync.json`,
+`CalibReader_positions.json` and `CalibReader_annotations.json`. This plugin
+reads them and updates the library through calibre's own API.
 
 | | |
 |---|---|
 | **Name** | CalibReader Sync |
-| **Version** | 1.7.0 (tester preview) |
+| **Version** | 1.8.0 (tester preview) |
 | **Author** | CalibReader |
 | **Platforms** | Windows, macOS, Linux |
 | **Minimum Calibre** | 9.0.0 |
@@ -474,6 +477,60 @@ the Kobo. One way only (Kobo → CalibReader).
   '#kobo_reading_location' [--percent …] [--last-read …]` (metadata.db opened
   read-only).
 
+### Highlights and notes into calibre's viewer (1.8.0)
+
+CalibReader (1.0.9 and later) writes your highlights and their notes to
+`CalibReader_annotations.json` in the library folder. Each sync, the plugin
+brings them into calibre's own annotations, so they show in calibre's
+**E-book viewer** at the same words and in **Browse annotations**
+(searchable, notes included).
+
+- **On by default**; turn it off in Settings → *Highlights and notes*.
+- **One way, app → calibre.** The app's file is never written. A highlight
+  deleted in the app is removed from calibre at the next sync. A note changed
+  in calibre afterwards stays until the highlight changes in the app again
+  (the newer change wins, as in calibre's own merge).
+- **No duplicates.** Each highlight keeps the app's id (`uuid`); a second
+  sync adds nothing.
+- **Through calibre's API only:** `merge_annotations_for_book` with user type
+  `local`, user `viewer`, where calibre's viewer keeps its own highlights. The
+  plugin never writes `metadata.db` itself.
+- **EPUB books** of the open library, matched by calibre's book `uuid` (the
+  app's key for a calibre book).
+- **Where a highlight goes.** The plugin opens the EPUB the way calibre's
+  viewer does and computes calibre's CFIs itself: at the app's own position
+  when the words there match, otherwise by the words and the text around them
+  in the same chapter (the app drops blank spacer paragraphs when it counts,
+  so its positions can be a few characters off the file's). When the words are
+  not in the chapter, or fit two places equally well, the highlight is
+  **skipped and named** in the sync summary (book and reason), never guessed.
+  Highlights on a page calibre replaces with its cover picture are skipped too.
+- Calibre gets yellow, the app's one colour. Bookmarks stay in the app.
+- At most 25 books per run; the rest follow a few seconds later, so calibre
+  is never held long.
+
+`CalibReader_annotations.json` (written by the app):
+
+```json
+{
+  "schema": 1,
+  "updated_at": "2026-12-10T21:00:00Z",
+  "books": {
+    "<calibre book uuid>": [
+      {"uuid": "...", "type": "highlight", "timestamp": "2026-12-10T20:58:01.123Z",
+       "spine_index": 2, "spine_name": "OEBPS/ch02.xhtml",
+       "cr_start": 1042, "cr_end": 1090, "highlighted_text": "...",
+       "cr_before": "...", "cr_after": "...", "notes": "...",
+       "style": {"type": "builtin", "kind": "color", "which": "yellow"}},
+      {"uuid": "...", "type": "highlight", "timestamp": "...", "removed": true}
+    ]
+  }
+}
+```
+
+`cr_start` / `cr_end` are UTF-16 offsets into the chapter's text as the app
+counts it; `cr_before` / `cr_after` are up to 32 characters around the words.
+
 ### Testing
 
 The rules live in two modules that import nothing from Calibre, each with its
@@ -493,6 +550,8 @@ tests/run_calibre.sh          # the same under Calibre's own python, real-Calibr
 # and tests/test_kobo_push.py (1.5.0; a stand-in Calibre-Web on 127.0.0.1)
 # and tests/test_kobo_service.py (1.6.0; the background job, its lock, log and launchd set-up)
 # and tests/test_kobo_ku.py (1.7.0; Kobo Utilities: the parser table, mapping, stamps, cache)
+# and tests/test_annotations_export.py + tests/test_annotations_sync.py (1.8.0; highlights and
+# notes: placing the words, calibre's CFIs read back, the merge into a real throwaway library)
 ```
 
 The Kobo Utilities span parity run (calibre's own kepubify against the EPUB, on
@@ -530,6 +589,7 @@ in the `__main__` block, which `unittest.main()` can't find under
    - `kobo_push.py`
    - `kobo_service.py`
    - `kobo_ku.py`
+   - `annotations_export.py`
    - `plugin-import-name-calibreader_sync.txt`
    - `images/icon.png`
    - `LICENSE`
@@ -622,12 +682,13 @@ changed. A library with neither file is left alone. Turn it off in **Settings**
 | `kobo_push.py` | (1.5.0, tester preview) CalibReader's place to the Kobo through Calibre-Web's Kobo API, forward only, off by default. No Calibre imports. |
 | `kobo_service.py` | (1.6.0, tester preview) The Kobo sync without calibre running: the background job's run (`calibre-debug -e kobo_service.py -- run --library …`), the per-library lock shared with calibre and the CLI, and the macOS launchd set-up. No Calibre imports. |
 | `kobo_ku.py` | (1.7.0, tester preview) Kobo Utilities' columns (USB) into `CalibReader_positions.json`: the location parser, the mapping on the KEPUB calibre sends, the kepub cache. Uses calibre's kepubify when it runs inside calibre. |
+| `annotations_export.py` | (1.8.0) The app's highlights and notes (`CalibReader_annotations.json`) into calibre's annotations: the book read as calibre's viewer reads it, calibre's CFIs, `merge_annotations_for_book`. Runs inside calibre only. |
 | `plugin-import-name-calibreader_sync.txt` | Required by Calibre's loader; declares the import name `calibreader_sync`. |
 | `images/icon.png` | Toolbar icon (blue circular sync arrows), loaded at runtime via `get_icons('images/icon.png')`. |
 | `LICENSE` | GPL v3. |
 | `make_icon.py` | Standalone script that generates `images/icon.png`. Not part of the shipped plugin. |
 | `sync.png`, `sync.svg` | Reference icon source art. Not shipped. |
-| `CalibReaderSync.zip` | The packaged, installable plugin (13 files at the zip root). |
+| `CalibReaderSync.zip` | The packaged, installable plugin (14 files at the zip root). |
 | `tests/` | `run_tests.py` (all tests, counts per source, VOID on 0), `run_calibre.sh` (the same under Calibre's python), `test_real_calibre.py`, and the 1.2.5 code for the upgrade test. Not shipped. |
 
 ---
@@ -692,14 +753,25 @@ Decided 2026-10-12 (`docs/PLUGIN_READ_STATUS_DISCUSSION.md` in the CalibReader
 project):
 
 - A "Read" tag as an alternative to a Yes/No column.
-- Highlights & annotations, later.
-
 Done: two-way read status (1.2.4), automatic sync (1.2.5), your own read
-column (1.3.0).
+column (1.3.0), highlights and notes into calibre's viewer (1.8.0, one way).
 
 ---
 
 ## Changelog
+
+### 1.8.0 — 2026-12-10 (tester preview, not published)
+
+- **Highlights and notes into calibre's viewer** (on by default: Settings →
+  Highlights and notes): `CalibReader_annotations.json` → calibre's own
+  annotations (user type `local`, user `viewer`) through
+  `merge_annotations_for_book`. Calibre's CFIs are computed from the EPUB as
+  calibre's viewer builds it; words that cannot be placed exactly are skipped
+  and named in the summary. App deletions are removed; no duplicates.
+- The sync summary and the status line count the highlights and notes; the
+  automatic sync also watches `CalibReader_annotations.json`.
+- Tests: `tests/test_annotations_export.py`, `tests/test_annotations_sync.py`,
+  the Settings box in `tests/test_real_calibre.py`.
 
 ### 1.7.0 — 2026-11-05 (tester preview, not published)
 

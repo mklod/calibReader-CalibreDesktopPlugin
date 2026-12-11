@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2110 (1.8.0: highlights and notes into calibre's viewer); 2026-11-05--1033
+# Last modified: 2026-12-10--2106 (1.8.0: highlights and notes into calibre's viewer); 2026-11-05--1033
 #
 # CalibReader Sync — Calibre plugin
 # Reads the sidecars the CalibReader apps keep in the Calibre library folder
@@ -97,10 +97,16 @@
 # kepubify, cached up to 200 MB in calibre's cache folder) and writes the place into
 # CalibReader_positions.json (deviceId "kobo-utilities", with its precision). Only while calibre runs.
 #
+# v1.8.0 (tester preview): the app's highlights and notes into calibre's viewer
+# (annotations_export.py). CalibReader_annotations.json -> calibre's own annotations
+# (local / viewer) via merge_annotations_for_book, never metadata.db directly. CFIs come from
+# the EPUB as calibre's viewer builds it; words that cannot be placed exactly are skipped and
+# named. One way; app deletions removed; on unless turned off in Settings.
+#
 # Installation:
 #   1. Zip __init__.py, ui.py, config.py, sync_core.py, sidecar_merge.py,
 #      kobo_position.py, kobo_import.py, kobo_push.py, kobo_service.py, kobo_ku.py,
-#      plugin-import-name-calibreader_sync.txt, images/icon.png and LICENSE
+#      annotations_export.py, plugin-import-name-calibreader_sync.txt, images/icon.png and LICENSE
 #      → CalibReaderSync.zip (files at the zip root, not inside a subfolder)
 #   2. Calibre → Preferences → Plugins → Load plugin from file → select zip
 #   3. Restart Calibre. Add "Sync Read Status" to the toolbar if desired.

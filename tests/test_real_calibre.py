@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2130 (1.8.0: the Highlights and notes box); 2026-11-05--1258
+# Last modified: 2026-12-10--2106 (1.8.0: the Highlights and notes box); 2026-11-05--1258
 #
 # test_real_calibre.py — CalibReader Sync against REAL calibre (LibraryDatabase, set_field,
 # metadata.db, JSONConfig, the Settings widget), not the in-memory FakeDB of sync_core.py.

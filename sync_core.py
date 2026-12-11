@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2105 (1.8.0: highlights and notes into calibre's viewer, annotations_export.py); 2026-11-05--1118
+# Last modified: 2026-12-10--2106 (1.8.0: highlights and notes into calibre's viewer, annotations_export.py); 2026-11-05--1118
 #
 # sync_core.py — one sync run, without the GUI.
 #

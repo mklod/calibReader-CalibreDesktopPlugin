@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2045
+# Last modified: 2026-12-10--2106
 #
 # test_annotations_export.py — CalibReader's highlights and notes into calibre (1.8.0).
 #

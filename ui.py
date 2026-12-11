@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2110 (1.8.0: watch CalibReader_annotations.json, the rest of the highlights next run); 2026-11-05--1300
+# Last modified: 2026-12-10--2106 (1.8.0: watch CalibReader_annotations.json, the rest of the highlights next run); 2026-11-05--1300
 #
 # CalibReader Sync — the toolbar action (GUI only).
 # calibre imports this module only in its main window, through

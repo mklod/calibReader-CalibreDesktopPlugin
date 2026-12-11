@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2050 (1.8.0: test_annotations_export.py, its calibre half must run); 2026-11-05--1033
+# Last modified: 2026-12-10--2106 (1.8.0: test_annotations_export.py, its calibre half must run); 2026-11-05--1033
 #
 # run_tests.py — runs every CalibReader Sync test and REFUSES a run that executed nothing.
 #
