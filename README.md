@@ -17,7 +17,7 @@ them and updates `metadata.db`.
 | | |
 |---|---|
 | **Name** | CalibReader Sync |
-| **Version** | 1.8.0 |
+| **Version** | 1.7.0 (tester preview) |
 | **Author** | CalibReader |
 | **Platforms** | Windows, macOS, Linux |
 | **Minimum Calibre** | 9.0.0 |
@@ -701,7 +701,7 @@ column (1.3.0).
 
 ## Changelog
 
-### 1.8.0 — 2026-12-10
+### Unreleased (percent column; the version is picked at merge) — 2026-12-10
 
 - **calibre gets the number the app shows.** CalibReader 1.1.0 adds a `percent` (0-100) to each
   entry of `CalibReader_positions.json`: the same number the app prints (the story's last page is
