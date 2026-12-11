@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--1033
+# Last modified: 2026-12-10--2244 (1.1.0 WATCH tests); 2026-11-05--1033
 #
 # Step 3 (plugin 1.6.0, tester preview): the Kobo sync without calibre running.
 # kobo_service.run_once is what the launchd job runs (calibre-debug -e <copy>/kobo_service.py
@@ -273,6 +273,26 @@ class RunTests(ServiceBase):
         self.assertEqual(self.puts(), [])
         self.assertTrue(any('start time' in n for n in out.notes), out.notes)
 
+    def test_WATCH_the_jobs_own_write_of_the_sidecar_settles_after_one_run(self):
+        # 1.1.0 KOBOPAGE (WATCH): the job writes CalibReader_positions.json itself when it imports a
+        # Kobo place, and launchd now watches that file. The run this write starts (launchd's
+        # ThrottleInterval apart) finds nothing newer, writes nothing, and the next one is "no
+        # change": one extra run, never a loop. Sending is on, as for Martin.
+        self.set_prefs(service=True, push=True, push_since=tkp.SINCE)
+        self.kobo(60, '2026-10-30 21:03:48', tkp.CH.format(2), 'KoboSpan', 'kobo.5.1', 40.0, 3.0)
+        out = self.run_job()
+        self.assertEqual((out.status, out.kres.written), ('done', [tkp.UUID]), out.notes)
+        sidecar = self.positions_path
+        self.assertEqual(sidecar, os.path.join(self.lib, kobo_import.POSITIONS_FILE))
+        written = (open(sidecar, 'rb').read(), os.stat(sidecar).st_mtime_ns)
+        out = self.run_job()                                     # started by its own write
+        self.assertEqual(out.status, 'done', out.notes)
+        self.assertEqual((out.kres.written, out.pres.sent, self.puts()), ([], [], []))
+        self.assertEqual((open(sidecar, 'rb').read(), os.stat(sidecar).st_mtime_ns), written)   # no new trigger
+        out = self.run_job()                                     # the timer, later
+        self.assertEqual(out.status, 'no-change', out.notes)
+        self.assertEqual((open(sidecar, 'rb').read(), os.stat(sidecar).st_mtime_ns), written)
+
     def test_push_on_sends_once_and_remembers_it_in_calibres_journal(self):
         self.set_prefs(service=True, push=True, push_since=tkp.SINCE)
         self.ahead_span()
@@ -535,12 +555,47 @@ class InstallerTests(InstallerBase):
         # as changed when it is closed, so app.db alone fired WatchPaths once in six Kobo syncs.
         # SQLite's rollback journal (Calibre-Web's journal_mode is DELETE) is created and deleted
         # by every write: watching it fired at the second of each Kobo PUT.
-        self.assertEqual(p['WatchPaths'], [self.app_db, self.app_db + '-journal', self.app_db + '-wal'])
+        # 1.1.0 KOBOPAGE (WATCH): and the library's CalibReader_positions.json, so the app's place
+        # arriving starts the job within a minute (test_WATCH_* below).
+        self.assertEqual(p['WatchPaths'], [self.app_db, self.app_db + '-journal', self.app_db + '-wal',
+                                           os.path.join(self.lib, kobo_import.POSITIONS_FILE)])
         self.assertGreaterEqual(p['ThrottleInterval'], 30)
         self.assertNotIn('KeepAlive', p)
         self.assertEqual(p['EnvironmentVariables']['CALIBRE_CONFIG_DIRECTORY'], self.config)
         self.assertEqual(p['ProcessType'], 'Background')
         plistlib.loads(plistlib.dumps(p))                        # a valid plist
+
+    def test_WATCH_the_app_place_arriving_starts_the_job_and_the_timer_stays(self):
+        # 1.1.0 KOBOPAGE (Martin Bakker, Dec 1: CalibReader -> Kobo moved only after a SECOND Kobo
+        # sync). The job ran every 5 minutes and when Calibre-Web recorded a Kobo sync, i.e. AFTER
+        # that sync had answered the Kobo: an app place that arrived less than 5 minutes before
+        # missed it. Watching the sidecar starts the job when the app's place arrives; the timer
+        # stays the fallback (a library on a network share sees no change made elsewhere).
+        p = kobo_service.plist_for(self.lib, self.config, self.app_db, args=['x'])
+        sidecar = os.path.join(self.lib, 'CalibReader_positions.json')
+        self.assertEqual(kobo_import.POSITIONS_FILE, 'CalibReader_positions.json')
+        self.assertEqual(kobo_service.POSITIONS_FILE, kobo_import.POSITIONS_FILE)
+        self.assertIn(sidecar, p['WatchPaths'])
+        self.assertIn(self.app_db + '-journal', p['WatchPaths'])         # the Kobo-sync trigger is kept
+        self.assertEqual((p['StartInterval'], p['RunAtLoad']), (300, True))   # the timer is kept
+        self.assertGreaterEqual(p['ThrottleInterval'], 60)               # at most one start a minute
+        self.assertNotIn('KeepAlive', p)
+
+    def test_WATCH_a_job_installed_by_1_7_0_gets_the_sidecar_watch_on_the_next_install(self):
+        self.install()
+        label = kobo_service.label_for(self.lib)
+        path = kobo_service.plist_path(label)
+        with open(path, 'rb') as f:
+            old = plistlib.load(f)
+        old['WatchPaths'] = old['WatchPaths'][:3]                        # the 1.7.0 plist: app.db only
+        with open(path, 'wb') as f:
+            plistlib.dump(old, f)
+        self.launchctl.calls = []
+        ok, message = self.install()
+        self.assertTrue(ok, message)
+        self.assertEqual([v for v in self.launchctl.verbs() if v != 'print'], ['bootout', 'bootstrap'])
+        with open(path, 'rb') as f:
+            self.assertIn(os.path.join(self.lib, kobo_import.POSITIONS_FILE), plistlib.load(f)['WatchPaths'])
 
     def test_program_args_run_calibre_debug(self):
         script = os.path.join(kobo_service.service_dir(), 'kobo_service.py')

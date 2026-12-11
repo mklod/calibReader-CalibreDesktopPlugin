@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--0426
+# Last modified: 2026-12-10--2053 (1.1.0 KOBOPAGE: same-page tests); 2026-11-05--0426
 #
 # Kobo position -> CalibReader position (kobo_position.map_bookmark), on a real
 # public-domain book from the SAFE library: Kafka, The Metamorphosis (Project
@@ -312,11 +312,13 @@ class ReverseMappingTests(unittest.TestCase):
             back = self.back(loc, kepub=None)
             self.assertEqual((back['chapter'], back['precision']), (3, CHAPTER_PERCENT))
             self.assertEqual(back['textAnchor'], loc['anchor'], anchor)
-            # at or before the place, never past a word boundary before it
-            if back['textAnchor'] <= anchor:
-                self.assertNotIn(' ', text[back['textAnchor']:anchor].strip(), anchor)
+            # 1.1.0 KOBOPAGE: one Kobo page before the place (the chapter start inside the
+            # chapter's first Kobo page), never past a word boundary before that point
+            target = max(0, anchor - KOBO_PAGE)
+            if back['textAnchor'] <= target:
+                self.assertNotIn(' ', text[back['textAnchor']:target].strip(), anchor)
             else:
-                self.assertFalse(text[anchor:back['textAnchor']].strip(), anchor)   # leading whitespace only
+                self.assertFalse(text[target:back['textAnchor']].strip(), anchor)   # leading whitespace only
 
     def test_a_chapter_without_spans_uses_the_percentages(self):
         loc = kobo_position.kobo_location(self.epub, 0, 3, self.kepub)      # the cover wrapper
@@ -351,6 +353,129 @@ class ReverseMappingTests(unittest.TestCase):
     def test_a_chapter_out_of_range_is_none(self):
         self.assertIsNone(kobo_position.kobo_location(self.epub, 6, 0, self.kepub))
         self.assertIsNone(kobo_position.kobo_location(self.epub, -1, 0, self.kepub))
+
+
+# -- 1.1.0 KOBOPAGE: the Kobo lands on the reader's page, not a page ahead ----------------------
+
+KOBO_PAGE = 1000      # characters: one Kobo page (Clara Colour, default font), the step back of a %-only push
+
+
+def pages(ct, size):
+    '''Page starts of a chapter laid out in pages of about `size` characters, each
+    page breaking at a word start (a stand-in for any reader's own layout).'''
+    starts, i = [0], 0
+    while True:
+        nxt = ct.word_start(min(ct.length, i + size))
+        if nxt <= i:
+            nxt = i + size
+        if nxt >= ct.length:
+            return starts
+        starts.append(nxt)
+        i = nxt
+
+
+def page_of(starts, offset):
+    '''Index of the page holding `offset`.'''
+    k = 0
+    while k + 1 < len(starts) and starts[k + 1] <= offset:
+        k += 1
+    return k
+
+
+def kobo_opens(starts, point):
+    '''Martin Bakker's Clara Colour (Dec 1, a plain EPUB): CalibReader's place reached
+    the Kobo as the two % only and it opened ONE PAGE AHEAD, while its own % (the
+    first word of its page) came back to CalibReader on the right page. A Kobo
+    whose own bookmark is the first word of its page and that opens a bookmark
+    by % on the first page starting at or after that point does both. This is
+    that Kobo.'''
+    for k, s in enumerate(starts):
+        if s >= point:
+            return k
+    return len(starts) - 1
+
+
+class SamePageTests(unittest.TestCase):
+    '''1.1.0 KOBOPAGE (Martin Bakker): a place sent from CalibReader must open on the
+    Kobo on the reader's page, not a page ahead.'''
+
+    @classmethod
+    def setUpClass(cls):
+        cls.epub = Book(EPUB)
+        cls.kepub = Book(KEPUB)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.epub.close()
+        cls.kepub.close()
+
+    def point(self, loc, ct):
+        '''The character the Kobo's chapter % names (its own measure: the text fraction).'''
+        return int(ct.length * loc['contentSourceProgressPercent'] / 100.0)
+
+    def test_a_percent_place_names_the_word_one_kobo_page_before_the_readers_first_word(self):
+        ct = self.epub.text(3)
+        checked = 0
+        for anchor in range(KOBO_PAGE + 40, ct.length, 97):
+            loc = kobo_position.kobo_location(self.epub, 3, anchor, None)
+            want = ct.word_start(anchor - KOBO_PAGE)
+            self.assertLessEqual(abs(loc['anchor'] - want), 40, anchor)       # that word (word_back vs word_start)
+            self.assertLessEqual(loc['anchor'], anchor - KOBO_PAGE + 1, anchor)
+            self.assertEqual(self.point(loc, ct), loc['anchor'], anchor)     # the % names exactly that word
+            checked += 1
+        self.assertGreater(checked, 300)
+
+    def test_within_the_first_kobo_page_of_a_chapter_the_chapter_start(self):
+        ct = self.epub.text(3)
+        for anchor in (0, 1, 250, KOBO_PAGE - 1):
+            loc = kobo_position.kobo_location(self.epub, 3, anchor, None)
+            self.assertEqual(loc['anchor'], ct.word_start(0), anchor)
+            self.assertGreater(loc['contentSourceProgressPercent'], 0.0, anchor)   # 0 is dropped by Calibre-Web
+
+    def test_the_kobo_opens_the_readers_page_whatever_the_readers_own_page_size(self):
+        # Every page start of CalibReader laid out three ways (small, iPhone-like and large
+        # pages), against a Kobo laid out in KOBO_PAGE pages: the Kobo opens the page that
+        # holds the reader's first word. (1.0.6 sent that word's own %: the next page.)
+        for ch in (2, 3, 4):
+            ct = self.epub.text(ch)
+            kobo = pages(ct, KOBO_PAGE)
+            same = ahead = behind = 0
+            for app_size in (600, 900, 1300):
+                for anchor in pages(ct, app_size)[1:]:
+                    loc = kobo_position.kobo_location(self.epub, ch, anchor, None)
+                    want = page_of(kobo, anchor)
+                    got = kobo_opens(kobo, self.point(loc, ct))
+                    same += got == want
+                    ahead += got > want
+                    behind += got < want
+            why = 'chapter {}: same {} ahead {} behind {}'.format(ch, same, ahead, behind)
+            print('[KOBOPAGE model] ' + why)
+            self.assertEqual(ahead, 0, why)                   # never a page ahead
+            self.assertLessEqual(behind, (same + behind) // 20, why)   # a page early only where a Kobo page ran short
+            self.assertGreater(same, 20)
+
+    def test_the_whole_book_percent_names_the_same_word(self):
+        lengths = self.epub.lengths()
+        total = float(sum(lengths))
+        for anchor in (KOBO_PAGE + 5, 20000, 40000):
+            loc = kobo_position.kobo_location(self.epub, 3, anchor, None)
+            self.assertAlmostEqual(loc['progressPercent'], 100.0 * (sum(lengths[:3]) + loc['anchor']) / total,
+                                   places=3)
+            self.assertAlmostEqual(loc['readerPercent'], 100.0 * (sum(lengths[:3]) + anchor) / total, delta=0.05)
+
+    def test_a_kepub_place_is_still_the_readers_own_sentence(self):
+        # With a KEPUB the Kobo gets the sentence (KoboSpan) that holds the reader's first
+        # character, as in 1.0.6: never a later sentence. (Martin: same sentence, Nov 13.)
+        for ch in (2, 3, 4):
+            ct = self.epub.text(ch)
+            for anchor in pages(ct, 900)[1:]:
+                loc = kobo_position.kobo_location(self.epub, ch, anchor, self.kepub)
+                if loc['precision'] != SPAN:
+                    continue
+                self.assertLessEqual(loc['anchor'], anchor, (ch, anchor))
+                self.assertAlmostEqual(loc['readerPercent'],
+                                       100.0 * (sum(self.epub.lengths()[:ch]) + anchor) / sum(self.epub.lengths()),
+                                       delta=0.05)
 
 
 if __name__ == '__main__':

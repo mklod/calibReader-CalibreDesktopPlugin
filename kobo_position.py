@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--0426
+# Last modified: 2026-12-10--2053 (1.1.0 KOBOPAGE: a %-only place names the word one Kobo page before the reader's); 2026-11-05--0426
 #
 # kobo_position.py — a Kobo reading position -> a CalibReader position.
 #
@@ -28,7 +28,9 @@
 # Step 2 (1.5.0, CalibReader -> Kobo): kobo_location turns the app's place back
 # into a Kobo bookmark: the KoboSpan the app's character is in (via the KEPUB,
 # with resolve_span itself, so the round trip lands at or just before the
-# app's place), or Source + the two percentages without a KEPUB.
+# app's place), or Source + the two percentages without a KEPUB: since 1.1.0
+# (KOBOPAGE) those name the word one Kobo page before the app's first word, so
+# a Kobo opening the first page at or after the % opens the app's page.
 #
 # Pure stdlib (zipfile, html.parser, re, posixpath); nothing from calibre, so it
 # is unit-tested outside calibre (tests/test_kobo_position.py).
@@ -761,6 +763,18 @@ _SPAN_ID = re.compile(r'^kobo\.\d+\.\d+$')
 SPAN_DRIFT = 200          # characters, or 5 % of the chapter: a span "found" further from
 SPAN_DRIFT_SHARE = 0.05   # its own KEPUB offset than this matched a repeated phrase elsewhere
 
+# 1.1.0 KOBOPAGE (Martin Bakker, Clara Colour, Dec 1): a place sent WITHOUT a span (no
+# KEPUB, or a chapter with no span) reaches the Kobo as the two % only, and the Kobo
+# opened it ONE PAGE AHEAD, while its own % (the first word of its page) came back to
+# CalibReader on the right page. A Kobo that opens a % on the first of its pages
+# starting at or after that point does both: CalibReader's first word sits inside a
+# Kobo page, so the next page is the first to start after it. So the % now names the
+# word one Kobo page earlier (the chapter start inside the chapter's first Kobo page):
+# the first Kobo page starting at or after it is the page that holds the reader's first
+# word. One Kobo page = KOBO_PAGE_CHARS characters (a Clara Colour page at the default
+# font); a reader whose Kobo pages are much shorter can land a page early, never late.
+KOBO_PAGE_CHARS = 1000
+
 
 def kepub_spans(epub, kepub, chapter):
     '''(KEPUB chapter index, [(anchor, span id)]) for the EPUB chapter `chapter`:
@@ -860,9 +874,12 @@ def kobo_location(epub, chapter, anchor, kepub=None, kobo_source=None):
     the two percentages only, Location Type and Value empty.
 
     'anchor' is where step 1's import (map_bookmark) puts this bookmark back:
-    the span's own anchor, or the word start the chapter % lands on; at or just
-    before `anchor`. Both percentages are text fractions of that place, the
-    import's own measure (rounded to 4 decimals).'''
+    the span's own anchor, or the word start the chapter % lands on: at or just
+    before `anchor` with a span; without one (1.1.0 KOBOPAGE) the word
+    KOBO_PAGE_CHARS characters before it, or the chapter start. Both percentages
+    are text fractions of that place, the import's own measure (rounded to 4
+    decimals). 'readerPercent': the reader's own place (`anchor`) as a whole-book
+    %, for the echo guard and the log.'''
     if not isinstance(chapter, int) or not (0 <= chapter < len(epub.chapters)):
         return None
     ct = epub.text(chapter)
@@ -871,6 +888,7 @@ def kobo_location(epub, chapter, anchor, kepub=None, kobo_source=None):
     lengths = epub.lengths()
     total = float(sum(lengths)) or 1.0
     before = sum(lengths[:chapter])
+    reader_pct = round(100.0 * (before + anchor) / total, 4)
     chosen = None
     if kepub is not None:
         kch, spans = kepub_spans(epub, kepub, chapter)
@@ -889,13 +907,14 @@ def kobo_location(epub, chapter, anchor, kepub=None, kobo_source=None):
             'type': 'KoboSpan', 'value': sid, 'source': mirror_source(kepub, kobo_source, kch),
             'progressPercent': round(100.0 * (before + back) / total, 4),
             'contentSourceProgressPercent': round(100.0 * back / L, 4) if L else 0.0,
-            'precision': SPAN, 'chapter': chapter, 'anchor': back,
+            'precision': SPAN, 'chapter': chapter, 'anchor': back, 'readerPercent': reader_pct,
         }
-    if anchor >= L:
+    if L == 0:
         cpct = 100.0
         back = L
     else:
-        w = _word_back(ct, anchor)
+        # KOBOPAGE: one Kobo page before the reader's first word (see KOBO_PAGE_CHARS).
+        w = _word_back(ct, max(0, anchor - KOBO_PAGE_CHARS))
         # +½ character: step 1's int(L * % / 100) must give w itself, not w - 1
         cpct = round(100.0 * (w + 0.5) / L, 4)
         back = ct.word_start(int(L * cpct / 100.0)) if cpct < 100 else L
@@ -903,5 +922,5 @@ def kobo_location(epub, chapter, anchor, kepub=None, kobo_source=None):
         'type': '', 'value': '', 'source': mirror_source(epub, kobo_source, chapter),
         'progressPercent': round(100.0 * (before + back) / total, 4),
         'contentSourceProgressPercent': cpct,
-        'precision': CHAPTER_PERCENT, 'chapter': chapter, 'anchor': back,
+        'precision': CHAPTER_PERCENT, 'chapter': chapter, 'anchor': back, 'readerPercent': reader_pct,
     }

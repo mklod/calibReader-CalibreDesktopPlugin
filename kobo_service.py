@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--1033
+# Last modified: 2026-12-10--2244 (1.1.0 WATCH: the app's place arriving starts the job); 2026-11-05--1033
 #
 # kobo_service.py — the Kobo sync without calibre running (plugin 1.6.0, tester preview).
 #
@@ -67,6 +67,7 @@ MIN_PLUGIN = (1, 6, 0)         # S5: the job runs only for calibre's CalibReader
 LABEL_PREFIX = 'com.calibreader.sync.kobo'
 INTERVAL = 300                 # seconds between runs (launchd StartInterval)
 THROTTLE = 60                  # seconds: launchd starts the job at most this often (WatchPaths included)
+POSITIONS_FILE = 'CalibReader_positions.json'   # the app's sidecar in the library (= kobo_import.POSITIONS_FILE)
 HEALTHY = 15 * 60              # S1: calibre stands down only after a good job run this recent
 STARTING = 120                 # S1: a plist this young with no run yet is "starting"
 SERVICE_MAX_BOOKS = 100        # books mapped per run (no GUI to keep responsive)
@@ -598,7 +599,7 @@ def _stamp(path):
 def input_stamps(library, entry, config_dir):
     app_db = entry['app_db']
     return [_stamp(p) for p in (prefs_path(config_dir), app_db, app_db + '-wal',
-                                os.path.join(library, 'CalibReader_positions.json'),
+                                os.path.join(library, POSITIONS_FILE),
                                 os.path.join(library, 'metadata.db'))]
 
 
@@ -900,12 +901,18 @@ def plist_for(library, config_dir, app_db, label=None, args=None):
     # journal (Calibre-Web's journal_mode is DELETE) is created and deleted by every write: it
     # fires at once (Mac e2e). The WAL file covers a Calibre-Web set to WAL. Best effort all the
     # same (launchd.plist(5): race-prone); StartInterval is the guarantee.
+    # 1.1.0 WATCH (Martin Bakker, Dec 1: CalibReader -> Kobo moved only after a second Kobo sync):
+    # also the library's CalibReader_positions.json, so the app's place arriving starts the job
+    # within a minute instead of up to 5, before the Kobo's next sync. The job writes that file
+    # itself only when it imports a newer Kobo place; the run that write starts (ThrottleInterval
+    # apart) finds nothing newer and writes nothing, so it settles after one run. A library on a
+    # network share sees no change made by another computer: the timer covers it.
     return {
         'Label': label,
         'ProgramArguments': args or program_args(library, config_dir, find_calibre_debug()),
         'RunAtLoad': True,
         'StartInterval': INTERVAL,
-        'WatchPaths': [app_db, app_db + '-journal', app_db + '-wal'],
+        'WatchPaths': [app_db, app_db + '-journal', app_db + '-wal', os.path.join(library, POSITIONS_FILE)],
         'ThrottleInterval': THROTTLE,
         'ProcessType': 'Background',
         'LowPriorityIO': True,
@@ -1112,7 +1119,8 @@ def status_text(library, run=None, label=None, now=None):
     healthy, ok_at = job_health(state, now)
     error = state.get('error')
     if healthy and not error:
-        return ('Background job: on (launchd, every 5 minutes and when Calibre-Web records a Kobo sync). '
+        return ('Background job: on (launchd, every 5 minutes, and when Calibre-Web records a Kobo sync or '
+                'CalibReader\'s place arrives). '
                 + last).strip()
     exit_info = last_exit(text)
     if error:

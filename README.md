@@ -344,7 +344,11 @@ set too). Nothing is ever sent while it is unticked, and only places you read
 - **Precision.** With the book's KEPUB (Calibre-Web with kepubify; found next
   to the EPUB even before calibre lists it): the Kobo's sentence-span the app's
   place is in. Without: the percentages only (Calibre-Web passes no chapter to
-  the Kobo then).
+  the Kobo then), naming the word one Kobo page (1,000 characters) before the
+  app's first word, or the chapter start: a Kobo opens a % on the first page
+  starting at or after it, so it opens the app's page, not the one after
+  (CalibReader 1.1.0; a Kobo with much shorter pages can open a page early,
+  never late).
 - Only books Calibre-Web has synced to that user's Kobo; read status and
   reading statistics in Calibre-Web are left alone.
 - The plugin remembers what it sent (calibre's config folder, this computer),
@@ -366,8 +370,11 @@ preview)** in **Settings → Kobo via Calibre-Web** and click OK. A small
 background job then does exactly the Kobo work above (the Kobo's place into
 `CalibReader_positions.json`, and CalibReader's place to the Kobo if that box
 is ticked too) with calibre closed: every 5 minutes, and within about a minute
-of Calibre-Web recording a Kobo sync (its `app.db` changing). Calibre-Web must
-keep running; calibre need not.
+of Calibre-Web recording a Kobo sync (its `app.db` changing) or of CalibReader's
+place reaching the library (its `CalibReader_positions.json` changing; since
+CalibReader 1.1.0, so the place is sent before the Kobo's next sync). A library
+on a network share sees no change made by another computer: there the 5-minute
+timer is what runs it. Calibre-Web must keep running; calibre need not.
 
 - **What OK does.** Copies the plugin's four Kobo modules to
   `~/Library/Application Support/CalibReaderSync/service/`, writes
