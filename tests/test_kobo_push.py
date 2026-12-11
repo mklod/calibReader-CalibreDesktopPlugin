@@ -368,11 +368,17 @@ class ForwardOnlyTests(PushBase):
         self.assertEqual(self.push().sent, [UUID])
         self.assertEqual(len(self.puts()), 1)
 
-    def test_a_percent_only_kobo_place_compares_progress(self):
+    def test_a_percent_only_kobo_place_compares_the_readers_place_not_the_sidecar_progress(self):
+        # 1.1.0 KOBOPAGE: the Kobo's % only is compared with the app's PLACE (chapter +
+        # textAnchor) as a whole-book text %, the measure the Kobo is sent; the sidecar's
+        # `progress` is the app's own page count (from 1.1.0 it ends with the story, notes
+        # and index left out) and decides nothing here. (1.0.6 compared `progress`.)
         self.kobo(60, '2026-10-30 21:03:48', None, None, None, 50.0, None)
-        self.app(UUID, 4, 100, progress=0.45)
-        self.assertEqual(self.push().sent, [])
-        self.app(UUID, 4, 100, progress=0.55, stamp='2026-10-31T10:05:00.000Z')
+        self.app(UUID, 3, 1000, progress=0.90)                  # 29 % of the book's text, "90 %" read
+        res = self.push()
+        self.assertEqual((res.sent, self.puts()), ([], []))
+        self.assertEqual(res.skipped[UUID], 'behind the Kobo (forward only)')
+        self.app(UUID, 4, 100, progress=0.45, stamp='2026-10-31T10:05:00.000Z')   # 57 % of the text, "45 %"
         self.assertEqual(self.push().sent, [UUID])
 
     def test_a_source_only_kobo_place_is_never_pushed_over(self):
@@ -428,7 +434,11 @@ class ForwardOnlyTests(PushBase):
         bm = self.puts()[0][2]['ReadingStates'][0]['CurrentBookmark']
         # Step 3 (R2-N1): an empty Location, never null and never our chapter path.
         self.assertEqual(bm['Location'], {'Type': '', 'Value': '', 'Source': ''})
-        self.assertAlmostEqual(bm['ContentSourceProgressPercent'], 100.0 * 20000 / 40209, delta=0.05)
+        # 1.1.0 KOBOPAGE: the word one Kobo page (1,000 characters) before the reader's, so
+        # a Kobo that opens the first page starting at or after it opens the reader's page
+        # (1.0.6 sent the reader's own word: the Kobo opened the page after it).
+        self.assertAlmostEqual(bm['ContentSourceProgressPercent'], 100.0 * (20000 - 1000) / 40209, delta=0.05)
+        self.assertAlmostEqual(bm['ProgressPercent'], 100.0 * (39125 + 20000 - 1000) / 138516, delta=0.05)
         self.assertEqual(res.precisions[NOKEPUB], kobo_position.CHAPTER_PERCENT)
         self.assertTrue(any('chapter %' in line for line in res.lines), res.lines)
 
@@ -1117,7 +1127,8 @@ class ReReviewS1Tests(PushBase):
 
     def test_R1S1_a_forward_kobo_move_after_a_percent_push_is_imported(self):
         sent = self.pushed_percent()
-        self.assertAlmostEqual(sent, 45.66, delta=0.05)
+        self.assertAlmostEqual(sent, 45.66 - 0.72, delta=0.05)          # KOBOPAGE: one Kobo page before 45.66
+        self.assertAlmostEqual(self.memory[NOKEPUB]['readerPercent'], 45.66, delta=0.05)
         self.kobo_moves(61, '', '', CH.format(2), 47.5, 55.0)            # read on, on the Kobo
         kres, _ = self.sync(push=False)
         self.assertEqual(kres.written, [NOKEPUB])
@@ -1177,6 +1188,46 @@ class ReReviewS1Tests(PushBase):
         self.assertEqual(kres.written, [UUID])
         self.assertEqual(self.read_positions()['positions'][UUID]['kobo']['value'], 'kobo.4.7')
 
+
+
+class KoboSamePageTests(PushBase):
+    '''1.1.0 KOBOPAGE (Martin Bakker): a place pushed without a span names the word one Kobo
+    page before the reader's; the Kobo then opens the reader's page and reports ITS page:
+    that report is our push coming back (no "go there?" card, no move), anywhere up to the
+    reader's own place; further on is a real Kobo move.'''
+
+    def pushed(self):
+        self.kobo(61, '2026-10-30 21:03:48', CH.format(2), '', '', 44.0, 30.0)
+        self.app(NOKEPUB, 3, int(40209 * 0.60))                         # the reader at 45.66 % of the book
+        _, pres = self.sync()
+        self.assertEqual(pres.sent, [NOKEPUB])
+        bm = self.puts()[-1][2]['ReadingStates'][0]['CurrentBookmark']
+        self.assertAlmostEqual(bm['ProgressPercent'], 44.94, delta=0.05)   # one Kobo page (0.72 %) before
+        return bm['ProgressPercent']
+
+    def assert_ours(self):
+        before = open(self.positions_path, 'rb').read()
+        kres, _ = self.sync(push=False)
+        self.assertEqual(kres.written, [], kres.skipped)
+        self.assertEqual(open(self.positions_path, 'rb').read(), before)
+
+    def test_the_kobo_on_the_readers_page_is_our_echo(self):
+        sent = self.pushed()
+        # the Kobo opened the reader's page; its page starts between what we sent and the
+        # reader's first word, and it reports it with its own plain-EPUB Location
+        self.kobo_moves(61, 'KoboSpan', 'kobo.1.1', CH.format(2), round(sent + 0.6, 2), 56.0)
+        self.assert_ours()
+
+    def test_the_kobo_reporting_the_readers_own_place_is_our_echo(self):
+        self.pushed()
+        self.kobo_moves(61, '', '', CH.format(2), 45.66 + 0.4, 57.8)       # rounding above the reader's place
+        self.assert_ours()
+
+    def test_a_kobo_move_past_the_readers_place_is_imported(self):
+        self.pushed()
+        self.kobo_moves(61, '', '', CH.format(2), 45.66 + 0.8, 59.6)       # a page past the reader: a real move
+        kres, _ = self.sync(push=False)
+        self.assertEqual(kres.written, [NOKEPUB])
 
 class ReReviewS2Tests(PushBase):
     '''R1-S2: what is about to be sent is persisted BEFORE the PUT (unconfirmed), then confirmed
