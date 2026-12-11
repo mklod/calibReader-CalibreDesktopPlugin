@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2128
+# Last modified: 2026-12-10--2144
 #
 # test_annotations_export.py — CalibReader's highlights and notes into calibre (1.8.0).
 #
@@ -509,6 +509,65 @@ class LibraryMergeTests(unittest.TestCase):
         res = ax.export_annotations(self.db, self.lib)
         self.assertEqual((res.added, res.books), (0, 0))
         self.assertEqual(list(self.db.all_annotations_for_book(self.other)), [])
+
+    def test_what_cannot_be_placed_is_not_opened_again_nor_holds_up_other_books(self):
+        # A book whose highlight cannot be placed stays "to do" against calibre. It must not be opened
+        # (extracted) again on every automatic sync, which runs each time the app's files change, nor
+        # count against the per-run cap: with 25 such books every run stopped at the cap, started again
+        # 4 s later, and the books after them never synced.
+        from calibre.ebooks.metadata.book.base import Metadata
+        ids, _ = self.db.add_books([(Metadata('Second Book', ['Test Author']),
+                                     {'EPUB': os.path.join(self.tmp, 'fixture.epub')})])
+        second = self.db.field_for('uuid', ids[0])
+        bad = dict(app_highlight(self.CH1, 'bright cold day', uuid='u-x', spine_name='ch1.xhtml'),
+                   highlighted_text='words that are not in this book at all', cr_before='', cr_after='')
+        good = app_highlight(self.CH1, 'chin nuzzled', uuid='u-2', spine_name='ch1.xhtml')
+
+        def write(bad_item):
+            with open(os.path.join(self.lib, ax.ANNOTATIONS_FILE), 'w') as f:
+                json.dump({'books': {self.uuid: [bad_item], second: [good]}}, f)
+        write(bad)
+        bad_path = self.db.format_abspath(self.book_id, 'EPUB')
+        opened = []
+
+        def counting(path, log=None):
+            opened.append(path)
+            return ax.Book(path, log)
+
+        for _ in range(3):
+            res = ax.export_annotations(self.db, self.lib, max_books=1, open_book=counting)
+        self.assertFalse(res.more)
+        self.assertEqual([a['annotation']['uuid'] for a in self.db.all_annotations_for_book(ids[0])], ['u-2'])
+        self.assertEqual(opened.count(bad_path), 1)
+        self.assertEqual(res.skipped, {'Fixture Book': {ax.NO_QUOTE: 1}})    # still named in every run
+        # a new edit of it in the app: tried again
+        write(dict(bad, timestamp='2026-12-10T12:00:00.000Z'))
+        ax.export_annotations(self.db, self.lib, open_book=counting)
+        self.assertEqual(opened.count(bad_path), 2)
+
+    def test_a_book_that_cannot_be_opened_is_named_not_reopened_and_its_removals_still_go(self):
+        a = app_highlight(self.CH1, 'bright cold day', uuid='u-1', spine_name='ch1.xhtml')
+        self.write([a])
+        ax.export_annotations(self.db, self.lib)
+        self.assertEqual([x['uuid'] for x in self.live()], ['u-1'])
+        opened = []
+
+        def locked(path, log=None):              # a DRM-locked EPUB, say
+            opened.append(path)
+            raise ValueError('locked')
+        b = app_highlight(self.CH1, 'chin nuzzled', uuid='u-2', spine_name='ch1.xhtml')
+        self.write([a, b])
+        for _ in range(2):
+            res = ax.export_annotations(self.db, self.lib, open_book=locked)
+            self.assertEqual(len(res.notes), 1)
+            self.assertIn('could not be opened', res.notes[0])
+        self.assertEqual(len(opened), 1)
+        tomb = {'uuid': 'u-1', 'type': 'highlight', 'timestamp': '2026-12-10T11:00:00.000Z', 'removed': True}
+        self.write([tomb, b])
+        res = ax.export_annotations(self.db, self.lib, open_book=locked)
+        self.assertEqual(res.removed, 1)
+        self.assertEqual(self.live(), [])
+        self.assertEqual(len(opened), 1)
 
     def test_a_run_places_at_most_max_books(self):
         a = app_highlight(self.CH1, 'bright cold day', uuid='u-1', spine_name='ch1.xhtml')

@@ -505,6 +505,9 @@ brings them into calibre's own annotations, so they show in calibre's
   not in the chapter, or fit two places equally well, the highlight is
   **skipped and named** in the sync summary (book and reason), never guessed.
   Highlights on a page calibre replaces with its cover picture are skipped too.
+  A skipped highlight is not tried again (the book is not reopened) until it
+  changes in the app, the EPUB changes, or calibre restarts; the summary still
+  names it.
 - Calibre gets yellow, the app's one colour. Bookmarks stay in the app.
 - At most 25 books per run; the rest follow a few seconds later, so calibre
   is never held long.

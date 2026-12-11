@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2128
+# Last modified: 2026-12-10--2144
 #
 # annotations_export.py — CalibReader's highlights and notes into calibre's viewer (1.8.0).
 #
@@ -551,6 +551,23 @@ def plan_book(existing, items):
 
 # -- one run ---------------------------------------------------------------------------
 
+# Highlights that could not be placed, for this calibre session: (library, book_id) ->
+# {'stamp': the EPUB's (size, mtime), 'items': {uuid: (timestamp, reason)}, 'note': a could-not-open
+# note or None}. Such a highlight stays "to do" against calibre, so without this every automatic
+# sync (it runs whenever the app's files change) re-extracted its book on calibre's GUI thread, and
+# books holding only such highlights filled every run's MAX_BOOKS_PER_RUN, so the books after them
+# never synced. They are tried again after a new edit in the app, a changed EPUB, or a restart.
+_UNPLACED = {}
+
+
+def _format_stamp(db, book_id):
+    try:
+        st = os.stat(db.format_abspath(book_id, EXPORT_FORMAT))
+        return (st.st_size, st.st_mtime_ns)
+    except Exception:
+        return None
+
+
 class ExportResult(object):
     def __init__(self):
         self.found_file = False
@@ -608,17 +625,35 @@ def export_annotations(db, library_path, log=None, max_books=MAX_BOOKS_PER_RUN, 
         live, gone = plan_book(existing, items)
         if not live and not gone:
             continue
+        title = db.field_for('title', book_id) or key
+        stamp = _format_stamp(db, book_id)
+        memo = _UNPLACED.get((library_path, book_id))
+        if memo is None or stamp is None or memo['stamp'] != stamp:
+            memo = {'stamp': stamp, 'items': {}, 'note': None}
+        known = {it['uuid']: memo['items'][it['uuid']] for it in live
+                 if memo['items'].get(it['uuid'], (None,))[0] == it['timestamp']}
+        if memo['note'] and len(known) < len(live):
+            known = {}                          # could not be opened, but there is something new: try again
+        todo = [it for it in live if it['uuid'] not in known]
+        if known:                               # named again in this run's summary, not tried again
+            if memo['note']:
+                res.notes.append(memo['note'])
+            else:
+                for _, how in known.values():
+                    res.skipped.setdefault(title, {})
+                    res.skipped[title][how] = res.skipped[title].get(how, 0) + 1
+        if not todo and not gone:
+            continue
         if worked >= max_books:
             res.more = True
             break
         worked += 1
-        title = db.field_for('title', book_id) or key
-        placed = []
-        if live:
+        placed, unplaced, note = [], dict(known), memo['note'] if known else None
+        if todo:
             try:
                 path = db.format_abspath(book_id, EXPORT_FORMAT)
                 with open_book(path, log) as book:
-                    for it in live:
+                    for it in todo:
                         try:
                             annot, how = place(book, it)
                         except Exception as exc:
@@ -626,14 +661,22 @@ def export_annotations(db, library_path, log=None, max_books=MAX_BOOKS_PER_RUN, 
                         if annot is None:
                             res.skipped.setdefault(title, {})
                             res.skipped[title][how] = res.skipped[title].get(how, 0) + 1
+                            unplaced[it['uuid']] = (it['timestamp'], how)
                         else:
                             placed.append(annot)
                             if how == 'quote':
                                 res.placed_by_quote += 1
             except Exception as exc:
-                res.notes.append('Highlights in "{}" were not synced: the book could not be opened ({}).'.format(
-                    title, exc))
-                continue
+                note = 'Highlights in "{}" were not synced: the book could not be opened ({}).'.format(title, exc)
+                res.notes.append(note)
+                placed = []
+                unplaced = {it['uuid']: (it['timestamp'], None) for it in live}
+        if unplaced and stamp is not None:
+            _UNPLACED[(library_path, book_id)] = {'stamp': stamp, 'items': unplaced, 'note': note}
+        else:
+            _UNPLACED.pop((library_path, book_id), None)
+        if note and not placed and not gone:
+            continue
         batch = placed + gone
         if not batch:
             continue
