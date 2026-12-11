@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2122
+# Last modified: 2026-12-10--2128
 #
 # test_annotations_export.py — CalibReader's highlights and notes into calibre (1.8.0).
 #
@@ -321,15 +321,15 @@ class PageTests(unittest.TestCase):
     def test_a_start_right_after_an_inline_element(self):
         # calibre decodes an offset that lands on a text-node boundary to the END of the
         # earlier node (read_book/cfi.pyj node_for_text_offset: offset <= length), i.e.
-        # BEFORE the <em>: "and Lullaby" must not come back as " Fight Club, Choke, and
-        # Lullaby" (found by the corpus sweep on an About-the-author page).
-        html = xhtml('<p>The author of six novels, including <em> Fight Club, Choke, </em>and '
-                     '<em>Lullaby. </em>His latest novel is <em>Diary</em>.</p>')
+        # BEFORE the <em>: "and Lantern" must not come back as " The Glass Road, Salt Year,
+        # and Lantern" (found by the corpus sweep on an About-the-author page).
+        html = xhtml('<p>The author of six novels, including <em> The Glass Road, Salt Year, </em>and '
+                     '<em>Lantern. </em>His latest novel is <em>Driftwood</em>.</p>')
         with self.book([('ch1.xhtml', html)]) as b:
-            self.check(b, app_highlight(html, 'and Lullaby. His latest novel is', spine_name='ch1.xhtml'),
-                       'and Lullaby. His latest novel is')
+            self.check(b, app_highlight(html, 'and Lantern. His latest novel is', spine_name='ch1.xhtml'),
+                       'and Lantern. His latest novel is')
             self.check(b, app_highlight(html, 'His latest', uuid='h2', spine_name='ch1.xhtml'), 'His latest')
-            self.check(b, app_highlight(html, 'Lullaby', uuid='h3', spine_name='ch1.xhtml'), 'Lullaby')
+            self.check(b, app_highlight(html, 'Lantern', uuid='h3', spine_name='ch1.xhtml'), 'Lantern')
         html = xhtml('<p>line one<br/>line two</p>')
         with self.book([('ch1.xhtml', html)]) as b:
             self.check(b, app_highlight(html, 'line two', spine_name='ch1.xhtml'), 'line two')

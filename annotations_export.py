@@ -1,4 +1,4 @@
-# Last modified: 2026-12-10--2122
+# Last modified: 2026-12-10--2128
 #
 # annotations_export.py — CalibReader's highlights and notes into calibre's viewer (1.8.0).
 #
@@ -293,7 +293,7 @@ class Page(object):
                 break
             offset += u16len(t)
         if not is_end and off == 0 and offset > 0:
-            # The start of a text node that follows an element (`and` in `<em>Choke,
+            # The start of a text node that follows an element (`and` in `<em>Salt Year,
             # </em>and`): calibre decodes an offset on a text-node boundary to the END of
             # the earlier node (cfi.pyj node_for_text_offset: offset <= length), which is
             # BEFORE the element, so the element's words would join the highlight. The
