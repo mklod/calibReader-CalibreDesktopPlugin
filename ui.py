@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--1300
+# Last modified: 2026-12-10--2110 (1.8.0: watch CalibReader_annotations.json, the rest of the highlights next run); 2026-11-05--1300
 #
 # CalibReader Sync — the toolbar action (GUI only).
 # calibre imports this module only in its main window, through
@@ -88,11 +88,13 @@ try:
         CHANGE_LOG_DIR, POSITIONS_FILE, SETTINGS_KEY, SYNC_FILE, change_log_path,
         normalise_settings, sync_library,
     )
+    from calibre_plugins.calibreader_sync.annotations_export import ANNOTATIONS_FILE
 except ImportError:  # pragma: no cover - standalone / test import
     from sync_core import (
         CHANGE_LOG_DIR, POSITIONS_FILE, SETTINGS_KEY, SYNC_FILE, change_log_path,
         normalise_settings, sync_library,
     )
+    from annotations_export import ANNOTATIONS_FILE
 try:
     from calibre_plugins.calibreader_sync.kobo_import import KoboImportResult, import_positions
     from calibre_plugins.calibreader_sync.kobo_push import (
@@ -283,7 +285,8 @@ class CalibReaderSyncAction(InterfaceAction):
 
     def _file_stamps(self):
         out = []
-        paths = [(name, os.path.join(self.gui.library_path, name)) for name in (SYNC_FILE, POSITIONS_FILE)]
+        paths = [(name, os.path.join(self.gui.library_path, name))
+                 for name in (SYNC_FILE, POSITIONS_FILE, ANNOTATIONS_FILE)]   # 1.8.0: highlights too
         kobo = kobo_settings(self.gui.library_path)
         if kobo and not kobo_service.installed_here(self.gui.library_path, kobo):
             # a Kobo sync changes app.db (or its WAL); with the background job set up, it watches
@@ -576,6 +579,8 @@ class CalibReaderSyncAction(InterfaceAction):
         res = sync_library(api, self.gui.library_path, PREFS, log_dir=CHANGE_LOGS, approve=approve, blocked=blocked)
         if res.columns_written:
             self.gui.library_view.model().refresh()
+        if res.annotations is not None and res.annotations.more:
+            self._kick.start(AUTO_DELAY_MS)     # 1.8.0: the rest of the books' highlights, calibre left breathing
         # 1.7.0: Kobo Utilities (USB), after the read-status sync; a failure never stops it.
         try:
             ku, ku_error = self._run_ku(api, manual=manual), None
@@ -648,12 +653,12 @@ class CalibReaderSyncAction(InterfaceAction):
                 'CalibReader Sync',
                 (
                     'No CalibReader files in this library\'s folder:\n{}\n\n'
-                    'Looked for {} (read status) and {} (reading progress).\n\n'
+                    'Looked for {} (read status), {} (reading progress) and {} (highlights).\n\n'
                     'Make sure:\n'
                     '  1. Your cloud app has finished syncing\n'
                     '  2. This is the same library the CalibReader app opens\n'
                     '  3. You have read a book, or marked one read, in the app'
-                ).format(library_path, SYNC_FILE, POSITIONS_FILE),
+                ).format(library_path, SYNC_FILE, POSITIONS_FILE, ANNOTATIONS_FILE),
                 show=True,
             )
             return
