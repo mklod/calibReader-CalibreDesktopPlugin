@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--1033
+# Last modified: 2026-12-10--2106 (1.8.0: highlights and notes into calibre's viewer); 2026-11-05--1033
 #
 # CalibReader Sync — Calibre plugin
 # Reads the sidecars the CalibReader apps keep in the Calibre library folder
@@ -8,6 +8,9 @@
 #                                 picks in Settings (v1.3.0; #read_status by default)
 #   CalibReader_positions.json -> % read and last-read date, into columns the
 #                                 user picks in Settings (v1.2.0)
+#   CalibReader_annotations.json -> highlights and notes, into calibre's own
+#                                 annotations (its E-book viewer, Browse
+#                                 annotations) via merge_annotations_for_book (v1.8.0)
 #
 # v1.1.0: the sidecar now carries PER-ENTRY timestamps
 # (`books[uuid] = {"value": bool, "updated_at": "<ISO-8601 UTC>"}`; legacy bare
@@ -94,10 +97,16 @@
 # kepubify, cached up to 200 MB in calibre's cache folder) and writes the place into
 # CalibReader_positions.json (deviceId "kobo-utilities", with its precision). Only while calibre runs.
 #
+# v1.8.0 (tester preview): the app's highlights and notes into calibre's viewer
+# (annotations_export.py). CalibReader_annotations.json -> calibre's own annotations
+# (local / viewer) via merge_annotations_for_book, never metadata.db directly. CFIs come from
+# the EPUB as calibre's viewer builds it; words that cannot be placed exactly are skipped and
+# named. One way; app deletions removed; on unless turned off in Settings.
+#
 # Installation:
 #   1. Zip __init__.py, ui.py, config.py, sync_core.py, sidecar_merge.py,
 #      kobo_position.py, kobo_import.py, kobo_push.py, kobo_service.py, kobo_ku.py,
-#      plugin-import-name-calibreader_sync.txt, images/icon.png and LICENSE
+#      annotations_export.py, plugin-import-name-calibreader_sync.txt, images/icon.png and LICENSE
 #      → CalibReaderSync.zip (files at the zip root, not inside a subfolder)
 #   2. Calibre → Preferences → Plugins → Load plugin from file → select zip
 #   3. Restart Calibre. Add "Sync Read Status" to the toolbar if desired.
@@ -125,11 +134,11 @@ class CalibReaderSyncPlugin(InterfaceActionBase):
     The actual toolbar action is CalibReaderSyncAction in ui.py (GUI only).
     '''
     name                  = 'CalibReader Sync'
-    description           = ('Sync read status, % read and last-read date from the CalibReader '
-                             'app for iPhone and iPad')
+    description           = ('Sync read status, % read, last-read date, highlights and notes from '
+                             'the CalibReader app for iPhone and iPad')
     supported_platforms   = ['windows', 'osx', 'linux']
     author                = 'CalibReader'
-    version               = (1, 7, 0)
+    version               = (1, 8, 0)
     minimum_calibre_version = (9, 0, 0)
 
     #: Points Calibre at the InterfaceAction class, in ui.py so that only the GUI imports it.

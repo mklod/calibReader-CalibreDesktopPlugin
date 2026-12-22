@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--1243
+# Last modified: 2026-12-11 (1.8.0 merge: highlights checkbox + job trigger wording); 2026-11-05--1243
 #
 # config.py — the plugin's settings dialog (Preferences > Plugins > CalibReader
 # Sync > Customize, or the "Settings…" item in the toolbar button's menu).
@@ -158,6 +158,16 @@ class ConfigWidget(QWidget):
         v.addLayout(grid)
 
         v.addWidget(self._line())
+        v.addWidget(self._heading('Highlights and notes'))
+        self.annotations = QCheckBox("Bring the app's highlights and notes into calibre's viewer", self)
+        self.annotations.setChecked(settings['annotations'])
+        v.addWidget(self.annotations)
+        v.addWidget(self._text(
+            "They show in calibre's E-book viewer and in Browse annotations, at the same words. "
+            'From the app to calibre only: a highlight you delete in the app goes from calibre at '
+            'the next sync; a note you change in calibre afterwards stays as you left it. EPUB books.'))
+
+        v.addWidget(self._line())
         v.addWidget(self._heading('Automatic sync'))
         self.auto_sync = QCheckBox('Sync automatically', self)
         self.auto_sync.setChecked(settings['auto_sync'])
@@ -223,7 +233,8 @@ class ConfigWidget(QWidget):
         v.addWidget(self.kobo_service)
         v.addWidget(self._text(
             'calibre does the Kobo work above only while it is running. Tick this and a small background job '
-            'does the same with calibre closed: every 5 minutes, and soon after Calibre-Web records a Kobo sync. '
+            'does the same with calibre closed: every 5 minutes, soon after Calibre-Web records a Kobo sync, and '
+            'soon after CalibReader\'s place reaches this library folder. '
             'It uses calibre\'s own Python and these settings (untick "Also send…" and it stops sending too). '
             'Calibre-Web must keep running. Log: ~/Library/Logs/CalibReaderSync/kobo.log.'
             if mac else 'macOS only for now.'))
@@ -602,7 +613,8 @@ class ConfigWidget(QWidget):
                                  self.combos['last_read'].currentData(),
                                  self.threshold.value(),
                                  self.auto_sync.isChecked(),
-                                 read_column=self.chosen_read_column())
+                                 read_column=self.chosen_read_column(),
+                                 annotations=self.annotations.isChecked())
 
     # -- Kobo (1.4.0, tester preview) -------------------------------------------
 

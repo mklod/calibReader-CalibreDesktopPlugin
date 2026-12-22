@@ -1,4 +1,4 @@
-# Last modified: 2026-11-05--0851
+# Last modified: 2026-12-10--2053 (1.1.0 KOBOPAGE: a %-only echo reaches up to the reader's own place); 2026-11-05--0851
 #
 # kobo_import.py — Kobo reading positions (Calibre-Web's app.db) into
 # CalibReader_positions.json, the sidecar the CalibReader apps already read.
@@ -365,12 +365,20 @@ def record_is_current(record, current, app_too=True):
     return not _is_newer(current.get('updated_at'), record.get('pushed_at'))
 
 
-def _percent_matches(got, sent, behind):
+def _percent_matches(got, sent, behind, reader=None):
+    '''`got` from `behind` points below `sent` up to ECHO_PERCENT_AHEAD above it, or
+    above `reader` (1.1.0 KOBOPAGE: a %-only push names a place one Kobo page before
+    the reader's; the Kobo landing anywhere up to the reader's own place is ours).'''
     try:
-        diff = float(got) - float(sent)
+        got, sent = float(got), float(sent)
     except (TypeError, ValueError):
         return False
-    return -behind <= diff <= ECHO_PERCENT_AHEAD
+    top = sent
+    try:
+        top = max(sent, float(reader)) if reader is not None else sent
+    except (TypeError, ValueError):
+        pass
+    return sent - behind <= got <= top + ECHO_PERCENT_AHEAD
 
 
 def echo_by_place(place, row, record, current):
@@ -383,7 +391,8 @@ def echo_by_place(place, row, record, current):
         where our span lands up to it (a later span is a real move);
       * a push the Kobo got as % only: the Kobo's ProgressPercent from
         ECHO_PERCENT_WINDOW points below what we sent up to ECHO_PERCENT_AHEAD
-        above it (further on is a real move);
+        above it, or above the reader's own place when the push named the Kobo
+        page before it (1.1.0 KOBOPAGE; further on is a real move);
     and only while nothing has moved on since the push (record_is_current)."""
     if place is None or not record_is_current(record, current):
         return False
@@ -393,7 +402,8 @@ def echo_by_place(place, row, record, current):
         except (KeyError, TypeError, ValueError):
             return False
         return place['chapter'] == chapter and landed - ECHO_WINDOW <= place['textAnchor'] <= landed
-    return _percent_matches(row.get('progress_percent'), record.get('progressPercent'), ECHO_PERCENT_WINDOW)
+    return _percent_matches(row.get('progress_percent'), record.get('progressPercent'), ECHO_PERCENT_WINDOW,
+                            record.get('readerPercent'))
 
 
 _ANY = object()
