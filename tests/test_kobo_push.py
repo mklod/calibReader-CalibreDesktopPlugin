@@ -201,7 +201,7 @@ class PushBase(unittest.TestCase):
         self.app_db = os.path.join(self.dir, 'app.db')
         con = sqlite3.connect(self.app_db)
         con.executescript(SCHEMA)
-        con.execute("INSERT INTO user VALUES (1, 'admin', 'a@x', 1), (2, 'martin', 'm@x', 0), (3, 'Guest', '', 32)")
+        con.execute("INSERT INTO user VALUES (1, 'admin', 'a@x', 1), (2, 'bookworm', 'm@x', 0), (3, 'Guest', '', 32)")
         con.execute("INSERT INTO remote_auth_token (auth_token, user_id, token_type) VALUES (?, 1, 1), (?, 2, 1)",
                     (TOKEN, TOKEN2))
         con.execute('INSERT INTO settings VALUES (1, ?)', (self.lib,))     # Calibre-Web serves THIS library
@@ -447,9 +447,9 @@ class ForwardOnlyTests(PushBase):
         self.app(UUID, 3, 500)
         res = self.push(user=None)
         self.assertEqual((res.sent, self.puts()), ([], []))
-        res = self.push(user='martin')
+        res = self.push(user='bookworm')
         self.assertEqual(res.sent, [UUID])
-        self.assertEqual(self.puts()[0][3], 2)                  # martin's token
+        self.assertEqual(self.puts()[0][3], 2)                  # bookworm's token
 
     def test_no_kobo_token_for_the_user_is_a_note(self):
         con = sqlite3.connect(self.app_db)

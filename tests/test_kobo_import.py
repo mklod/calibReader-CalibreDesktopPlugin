@@ -55,7 +55,7 @@ class ImportTests(unittest.TestCase):
         self.app_db = os.path.join(self.dir, 'app.db')
         con = sqlite3.connect(self.app_db)
         con.executescript(SCHEMA)
-        con.execute("INSERT INTO user VALUES (1, 'admin', 'a@x'), (2, 'martin', 'm@x')")
+        con.execute("INSERT INTO user VALUES (1, 'admin', 'a@x'), (2, 'bookworm', 'm@x')")
         con.commit()
         con.close()
         self.books = {60: (UUID, EPUB, KEPUB), 69: (OTHER, None, None)}
@@ -91,7 +91,7 @@ class ImportTests(unittest.TestCase):
             return json.load(f)
 
     def run_import(self, user='__default__'):
-        # Two Calibre-Web users exist (admin, martin): name one unless a test asks for none.
+        # Two Calibre-Web users exist (admin, bookworm): name one unless a test asks for none.
         return import_positions(self.lib, self.app_db, self.lookup,
                                 user=('admin' if user == '__default__' else user))
 
@@ -182,8 +182,8 @@ class ImportTests(unittest.TestCase):
         self.add(2, 60, '2026-10-30 22:00:00', CH1, None, None, 15.0, 50.0)
         res = self.run_import(user=None)
         self.assertEqual(res.written, [])
-        self.assertTrue(any('martin' in n and 'admin' in n for n in res.notes), res.notes)
-        res = self.run_import(user='Martin')
+        self.assertTrue(any('bookworm' in n and 'admin' in n for n in res.notes), res.notes)
+        res = self.run_import(user='Bookworm')
         self.assertEqual(res.written, [UUID])
         self.assertAlmostEqual(self.read_positions()['positions'][UUID]['progress'], 0.15)
 
@@ -381,7 +381,7 @@ class ImportTests(unittest.TestCase):
         self.assertIn(UUID, res.skipped)
 
     def test_L4_several_calibre_web_users_need_an_explicit_choice(self):
-        # Only admin has places, but martin exists too: never pick silently.
+        # Only admin has places, but bookworm exists too: never pick silently.
         self.add(1, 60, '2026-10-30 21:03:48', CH1, None, None, 12.0, 50.0)
         res = self.run_import(user=None)
         self.assertEqual(res.written, [])
@@ -390,7 +390,7 @@ class ImportTests(unittest.TestCase):
 
     def test_L4_the_guest_account_does_not_count(self):
         con = sqlite3.connect(self.app_db)
-        con.execute("DELETE FROM user WHERE name='martin'")
+        con.execute("DELETE FROM user WHERE name='bookworm'")
         con.execute("INSERT INTO user VALUES (3, 'Guest', '')")
         con.commit(); con.close()
         self.add(1, 60, '2026-10-30 21:03:48', CH1, None, None, 12.0, 50.0)
